@@ -45,7 +45,8 @@ export default function StoreSetup() {
   const [error, setError] = useState('');
   const [published, setPublished] = useState<Store | null>(null);
   const [copied, setCopied] = useState(false);
-  const [callingCode, setCallingCode] = useState('');
+  const [callingCode, setCallingCode] = useState('+91');
+  const [nationalPhone, setNationalPhone] = useState('');
   const [suggestedSlug, setSuggestedSlug] = useState('');
   const [languageReturn, setLanguageReturn] = useState<OnboardingStep | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -69,6 +70,10 @@ export default function StoreSetup() {
         if (bizWhatsapp) {
           const split = splitPhoneNumber(bizWhatsapp);
           setCallingCode(split.callingCode);
+          setNationalPhone(split.nationalNumber);
+        } else {
+          setCallingCode('+91');
+          setNationalPhone('');
         }
         setDraft({
           ...fresh,
@@ -259,10 +264,7 @@ export default function StoreSetup() {
     }
     case 'phone': {
       title = t.stepPhoneTitle;
-      const currentCode = callingCode || (draft.whatsappNumber.startsWith('+') ? splitPhoneNumber(draft.whatsappNumber).callingCode : '+91');
-      const nationalPart = draft.whatsappNumber.startsWith('+')
-        ? splitPhoneNumber(draft.whatsappNumber).nationalNumber
-        : draft.whatsappNumber.replace(/^\+?[0-9]{1,4}\s*/, '');
+      const currentCode = callingCode || '+91';
 
       body = (
         <>
@@ -299,12 +301,13 @@ export default function StoreSetup() {
                   autoComplete="tel"
                   dir="ltr"
                   required
-                  maxLength={30}
+                  maxLength={15}
                   placeholder="9876543210"
-                  value={nationalPart}
+                  value={nationalPhone}
                   onChange={(event) => {
-                    const digits = event.target.value.replace(/[^0-9\s-]/g, '');
-                    patch({ whatsappNumber: digits });
+                    const digits = event.target.value.replace(/[^0-9]/g, '');
+                    setNationalPhone(digits);
+                    patch({ whatsappNumber: currentCode + digits });
                   }}
                   className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-slate-300 px-3.5 py-3 text-base font-mono focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
                 />
@@ -320,7 +323,7 @@ export default function StoreSetup() {
               </p>
             </div>,
             () => {
-              const entered = nationalPart.replace(/[^0-9]/g, '');
+              const entered = nationalPhone.replace(/[^0-9]/g, '');
               if (!entered || entered.length < 5) {
                 setError(copy.invalid);
                 return;

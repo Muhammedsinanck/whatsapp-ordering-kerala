@@ -768,7 +768,7 @@ export default function DashboardPage() {
                     value={splitPhoneNumber(currentStore.whatsappNumber).nationalNumber}
                     onChange={(e) => {
                       const code = splitPhoneNumber(currentStore.whatsappNumber).callingCode;
-                      const rawDigits = e.target.value.replace(/[^0-9\s-]/g, '');
+                      const rawDigits = e.target.value.replace(/[^0-9]/g, '');
                       setCurrentStore({
                         ...currentStore,
                         whatsappNumber: code + rawDigits
