@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowDownLeft, ArrowLeft, ImagePlus, Package, Plus } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeft, Camera, ImagePlus, Package, Plus } from 'lucide-react';
 import { setStoredUser } from '@/lib/auth';
 import { availableStoreSlug, formatPrice, normalizePhone } from '@/lib/commerce';
 import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber, getCallingCodeForCountry } from '@/lib/countries';
@@ -466,11 +466,25 @@ export default function StoreSetup() {
     case 'productPhoto':
       title=copy.productPhoto; back='productPrice';
       body=<>{productProgress}<p className="text-slate-600">{copy.photoHelp}</p>
-        {draft.productPhoto && <img src={draft.productPhoto} alt="" className="h-36 w-full rounded-xl object-contain bg-slate-50"/>}
-        <label className="grid min-w-0 gap-2 text-sm font-semibold"><span className="flex gap-2"><ImagePlus size={18}/>{copy.photo}</span>
-          <input className={inputClass} type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={busy}
-            onChange={event=>{ void upload(event.currentTarget.files?.[0]);event.currentTarget.value=''; }}/>
-        </label>
+        {draft.productPhoto && (
+          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2">
+            <img src={draft.productPhoto} alt="" className="h-44 w-full rounded-xl object-contain"/>
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <label className={`flex items-center justify-center gap-2.5 min-h-12 rounded-xl border border-emerald-600 bg-emerald-50 px-4 py-3 font-semibold text-emerald-800 cursor-pointer hover:bg-emerald-100 transition-colors shadow-sm text-sm ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+            <Camera className="w-5 h-5 text-emerald-700 shrink-0" />
+            <span>{busy ? t.saving : copy.takePhoto}</span>
+            <input className="sr-only" type="file" accept="image/*" capture="environment" disabled={busy}
+              onChange={event=>{ void upload(event.currentTarget.files?.[0]);event.currentTarget.value=''; }}/>
+          </label>
+          <label className={`flex items-center justify-center gap-2.5 min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-700 cursor-pointer hover:bg-slate-50 transition-colors shadow-sm text-sm ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+            <ImagePlus className="w-5 h-5 text-slate-600 shrink-0" />
+            <span>{busy ? t.saving : copy.chooseGallery}</span>
+            <input className="sr-only" type="file" accept="image/*" disabled={busy}
+              onChange={event=>{ void upload(event.currentTarget.files?.[0]);event.currentTarget.value=''; }}/>
+          </label>
+        </div>
         {draft.productPhoto && button(copy.saveProduct,()=>saveProduct(draft.productPhoto))}
         {button(copy.skipPhoto,()=>saveProduct(''),secondary)}
       </>;

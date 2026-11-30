@@ -82,6 +82,8 @@ export const TRANSLATIONS = {
     stepPublishTitle: 'Preview & Launch Your Store',
     stepPublishSubtitle: 'Your permanent store web link will be reserved immediately upon publishing',
     publishBtn: 'Publish My Store Now',
+    takePhoto: 'Take photo with camera',
+    chooseGallery: 'Choose from gallery',
     next: 'Next',
     back: 'Back',
     saving: 'Saving...'
@@ -152,6 +154,8 @@ export const TRANSLATIONS = {
     stepPublishTitle: 'സ്റ്റോർ ലൈവ് ആക്കൂ',
     stepPublishSubtitle: 'പബ്ലിഷ് ചെയ്യുമ്പോൾ നിങ്ങളുടെ സ്ഥിര വെബ്സൈറ്റ് ലിങ്ക് റിസർവ്വ് ചെയ്യപ്പെടും',
     publishBtn: 'എന്റെ സ്റ്റോർ പബ്ലിഷ് ചെയ്യൂ',
+    takePhoto: 'ക്യാമറ വഴി ഫോട്ടോ എടുക്കുക',
+    chooseGallery: 'ഗാലറിയിൽ നിന്ന് തിരഞ്ഞെടുക്കുക',
     next: 'അടുത്തത്',
     back: 'തിരികെ',
     saving: 'സേവ് ചെയ്യുന്നു...'
@@ -222,6 +226,8 @@ export const TRANSLATIONS = {
     stepPublishTitle: 'अपना स्टोर लाइव करें',
     stepPublishSubtitle: 'पब्लिश होते ही आपका परमानेंट वेब लिंक एक्टिव हो जाएगा',
     publishBtn: 'मेरा स्टोर लाइव करें',
+    takePhoto: 'कैमरे से फोटो लें',
+    chooseGallery: 'गैलरी से चुनें',
     next: 'आगे बढ़ें',
     back: 'पीछे जाएं',
     saving: 'सहेज रहे हैं...'
@@ -292,6 +298,8 @@ export const TRANSLATIONS = {
     stepPublishTitle: 'معاينة وإطلاق المتجر',
     stepPublishSubtitle: 'سيتم حجز رابط موقعك الدائم فور النشر',
     publishBtn: 'انشر متجري الآن',
+    takePhoto: 'التقط صورة بالكاميرا',
+    chooseGallery: 'اختر من المعرض',
     next: 'التالي',
     back: 'رجوع',
     saving: 'جاري الحفظ...'

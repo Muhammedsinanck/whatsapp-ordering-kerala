@@ -27,6 +27,7 @@ import {
   CheckCircle2,
   Copy,
   Upload,
+  Camera,
   AlertCircle,
   Shield,
   X
@@ -1060,29 +1061,46 @@ export default function DashboardPage() {
               {/* Real Image File Upload */}
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700">
-                  Product Photo (Upload File or Pick Preset)
+                  Product Photo (Camera, Gallery, or Preset)
                 </label>
 
                 <div className="flex items-center gap-3">
-                  <label className="flex-1 border-2 border-dashed border-slate-300 hover:border-emerald-500 rounded-2xl p-3 text-center cursor-pointer transition-colors bg-slate-50">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleProductImageUpload}
-                      className="hidden"
-                      disabled={uploadingImage}
-                    />
-                    <div className="flex items-center justify-center gap-2 text-xs font-bold text-slate-700">
-                      <Upload className="w-4 h-4 text-emerald-600" />
-                      <span>{uploadingImage ? 'Uploading photo...' : 'Choose photo from device'}</span>
-                    </div>
-                  </label>
+                  <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className={`flex items-center justify-center gap-2 border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl p-2.5 text-center cursor-pointer transition-colors ${uploadingImage ? 'opacity-50 pointer-events-none' : ''}`}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={handleProductImageUpload}
+                        className="hidden"
+                        disabled={uploadingImage}
+                      />
+                      <Camera className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span className="text-xs font-bold text-emerald-800">
+                        {uploadingImage ? 'Uploading...' : 'Take with Camera'}
+                      </span>
+                    </label>
+
+                    <label className={`flex items-center justify-center gap-2 border border-slate-300 bg-white hover:bg-slate-50 rounded-xl p-2.5 text-center cursor-pointer transition-colors ${uploadingImage ? 'opacity-50 pointer-events-none' : ''}`}>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleProductImageUpload}
+                        className="hidden"
+                        disabled={uploadingImage}
+                      />
+                      <Upload className="w-4 h-4 text-slate-600 shrink-0" />
+                      <span className="text-xs font-bold text-slate-700">
+                        {uploadingImage ? 'Uploading...' : 'Choose from Gallery'}
+                      </span>
+                    </label>
+                  </div>
 
                   {productForm.imageUrl && (
                     <img
                       src={productForm.imageUrl}
                       alt="Preview"
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-200 flex-shrink-0"
+                      className="w-14 h-14 rounded-xl object-cover border border-slate-200 flex-shrink-0"
                     />
                   )}
                 </div>
