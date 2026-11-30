@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { getStoredUser, clearStoredUser, isPlatformAdmin } from '@/lib/auth';
+import { clearStoredUser, isPlatformAdmin } from '@/lib/auth';
 import { GoogleUser, Store, Product, TemplateId } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import GoogleSignInModal from '@/components/GoogleSignInModal';
 import ShareStoreModal from '@/components/ShareStoreModal';
+import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber } from '@/lib/countries';
 import {
   Store as StoreIcon,
   Palette,
@@ -80,7 +81,6 @@ export default function DashboardPage() {
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const [isCreateStoreModalOpen, setIsCreateStoreModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'products' | 'settings' | 'template'>('products');
 
   const [userStores, setUserStores] = useState<Store[]>([]);
@@ -90,18 +90,6 @@ export default function DashboardPage() {
   const [saving, setSaving] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [saveError, setSaveError] = useState('');
-
-  // New Store Form State
-  const [newStoreForm, setNewStoreForm] = useState({
-    name: '',
-    slug: '',
-    tagline: '',
-    whatsappNumber: '918281096614',
-    templateId: 'kerala-heritage' as TemplateId,
-    flatFee: 50,
-    freeAboveThreshold: 500
-  });
-  const [newStoreSlugStatus, setNewStoreSlugStatus] = useState<'checking' | 'available' | 'taken' | 'idle'>('idle');
 
   // Product modal state
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
@@ -117,46 +105,13 @@ export default function DashboardPage() {
     inStock: true
   });
 
-  // Settings Name & Slug check
-  const [settingsNameStatus, setSettingsNameStatus] = useState<'checking' | 'available' | 'taken' | 'idle'>('idle');
-  const [settingsNameError, setSettingsNameError] = useState('');
-  const [settingsSlugStatus, setSettingsSlugStatus] = useState<'checking' | 'available' | 'taken' | 'idle'>('idle');
-  const [settingsSlugError, setSettingsSlugError] = useState('');
-
-  // Rename Store Modal state
-  const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
-  const [renameForm, setRenameForm] = useState({
-    name: '',
-    slug: '',
-    syncSlug: true
-  });
-  const [renameStatus, setRenameStatus] = useState<{
-    name: 'idle' | 'checking' | 'available' | 'taken';
-    slug: 'idle' | 'checking' | 'available' | 'taken';
-    nameReason?: string;
-    slugReason?: string;
-  }>({
-    name: 'idle',
-    slug: 'idle'
-  });
-
   // Fetch stores for logged in user
   const loadUserStores = async (email: string) => {
     try {
       const res = await fetch(`/api/stores?ownerEmail=${encodeURIComponent(email)}`);
+      if (!res.ok) throw new Error('Could not load stores');
       const stores: Store[] = await res.json();
       setUserStores(stores);
-      if (stores.length > 0) {
-        setCurrentStore((prev) => {
-          if (prev) {
-            const found = stores.find((s) => s.id === prev.id);
-            if (found) return found;
-          }
-          return stores[0];
-        });
-      } else {
-        setCurrentStore(null);
-      }
     } catch (err) {
       console.error('Failed to load stores:', err);
     } finally {
@@ -165,16 +120,15 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    const currentUser = getStoredUser();
-    setUser(currentUser);
-
-    if (!currentUser) {
-      setIsAuthModalOpen(true);
-      setLoading(false);
-      return;
+    async function load() {
+      try {
+        const profile = await fetch('/api/auth/session').then(response=>response.json());
+        setUser(profile.user);
+        if (!profile.user) {setLoading(false);return;}
+        await loadUserStores(profile.user.email);
+      } catch { setLoading(false); }
     }
-
-    loadUserStores(currentUser.email);
+    void load();
   }, []);
 
   // Save current store changes
@@ -185,221 +139,24 @@ export default function DashboardPage() {
     setSaving(true);
     setSaveError('');
     try {
-      const res = await fetch('/api/stores', {
-        method: 'POST',
+      const res = await fetch('/api/stores/' + encodeURIComponent(target.slug), {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(target)
       });
       if (!res.ok) {
         const errData = await res.json();
         setSaveError(errData.error || 'Failed to save store');
-        alert(errData.error || 'Failed to save store');
         return;
       }
       const saved = await res.json();
       setCurrentStore(saved);
       setUserStores((prev) => prev.map((s) => (s.id === saved.id ? saved : s)));
       setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
+      setTimeout(() => setSaveSuccess(false), 5000);
     } catch (err) {
       console.error('Save error:', err);
-      alert('Failed to save store changes.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Check store name uniqueness
-  const checkSettingsName = async (nameVal: string) => {
-    if (!currentStore || !nameVal || nameVal.trim().length < 2) {
-      setSettingsNameStatus('idle');
-      setSettingsNameError('');
-      return;
-    }
-    if (nameVal.trim().toLowerCase() === currentStore.name.trim().toLowerCase()) {
-      setSettingsNameStatus('available');
-      setSettingsNameError('');
-      return;
-    }
-    setSettingsNameStatus('checking');
-    try {
-      const res = await fetch(
-        `/api/stores/check-slug?name=${encodeURIComponent(nameVal.trim())}&currentStoreId=${encodeURIComponent(currentStore.id)}`
-      );
-      const data = await res.json();
-      if (data.nameAvailable) {
-        setSettingsNameStatus('available');
-        setSettingsNameError('');
-      } else {
-        setSettingsNameStatus('taken');
-        setSettingsNameError(data.nameReason || 'This store name is already taken by another store');
-      }
-    } catch {
-      setSettingsNameStatus('idle');
-    }
-  };
-
-  // Check slug uniqueness
-  const checkSettingsSlug = async (slugVal: string) => {
-    if (!currentStore || !slugVal || slugVal.length < 3) {
-      setSettingsSlugStatus('idle');
-      setSettingsSlugError('');
-      return;
-    }
-    if (slugVal.toLowerCase() === currentStore.slug.toLowerCase()) {
-      setSettingsSlugStatus('available');
-      setSettingsSlugError('');
-      return;
-    }
-    setSettingsSlugStatus('checking');
-    try {
-      const res = await fetch(
-        `/api/stores/check-slug?slug=${encodeURIComponent(slugVal)}&currentStoreId=${encodeURIComponent(currentStore.id)}`
-      );
-      const data = await res.json();
-      if (data.slugAvailable) {
-        setSettingsSlugStatus('available');
-        setSettingsSlugError('');
-      } else {
-        setSettingsSlugStatus('taken');
-        setSettingsSlugError(data.slugReason || 'This handle is already taken by another store');
-      }
-    } catch {
-      setSettingsSlugStatus('idle');
-    }
-  };
-
-  // Open Rename Store Modal
-  const openRenameModal = () => {
-    if (!currentStore) return;
-    setRenameForm({
-      name: currentStore.name,
-      slug: currentStore.slug,
-      syncSlug: true
-    });
-    setRenameStatus({
-      name: 'available',
-      slug: 'available'
-    });
-    setIsRenameModalOpen(true);
-  };
-
-  // Check rename form name and slug
-  const checkRenameForm = async (nameVal: string, slugVal: string) => {
-    if (!currentStore) return;
-    setRenameStatus((prev) => ({ ...prev, name: 'checking', slug: 'checking' }));
-    try {
-      const res = await fetch(
-        `/api/stores/check-slug?name=${encodeURIComponent(nameVal.trim())}&slug=${encodeURIComponent(slugVal.trim())}&currentStoreId=${encodeURIComponent(currentStore.id)}`
-      );
-      const data = await res.json();
-      setRenameStatus({
-        name: data.nameAvailable ? 'available' : 'taken',
-        slug: data.slugAvailable ? 'available' : 'taken',
-        nameReason: data.nameReason,
-        slugReason: data.slugReason
-      });
-    } catch {
-      setRenameStatus({ name: 'idle', slug: 'idle' });
-    }
-  };
-
-  // Handle Rename Submit
-  const handleRenameSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentStore) return;
-
-    if (renameStatus.name === 'taken') {
-      alert(renameStatus.nameReason || 'This store name is already taken by another store.');
-      return;
-    }
-    if (renameStatus.slug === 'taken') {
-      alert(renameStatus.slugReason || 'This handle is already taken by another store.');
-      return;
-    }
-
-    const cleanSlug = renameForm.slug
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
-
-    const updated: Store = {
-      ...currentStore,
-      name: renameForm.name.trim(),
-      slug: cleanSlug,
-      updatedAt: new Date().toISOString()
-    };
-
-    await handleSaveStore(updated);
-    setIsRenameModalOpen(false);
-  };
-
-  // Create new store wizard submit
-  const handleCreateNewStore = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) return;
-
-    setSaving(true);
-    const cleanSlug = newStoreForm.slug
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '');
-
-    const newStore: Store = {
-      id: `store-${cleanSlug}-${Date.now().toString().slice(-4)}`,
-      slug: cleanSlug,
-      name: newStoreForm.name,
-      tagline: newStoreForm.tagline || 'Homemade & handcrafted with love from Kerala',
-      description: 'Order directly via WhatsApp. Fast shipping across Kerala.',
-      whatsappNumber: newStoreForm.whatsappNumber.replace(/[^0-9]/g, '') || '918281096614',
-      ownerEmail: user.email.toLowerCase().trim(),
-      ownerName: user.name,
-      ownerAvatar: user.avatar,
-      templateId: newStoreForm.templateId,
-      logoUrl: PRODUCT_IMAGE_PRESETS[0].url,
-      deliverySettings: {
-        flatFee: Number(newStoreForm.flatFee),
-        freeAboveThreshold: Number(newStoreForm.freeAboveThreshold),
-        deliveryNotes: 'Speed Post / Courier dispatch within 24-48 hours'
-      },
-      products: [
-        {
-          id: `prod-${Date.now()}-1`,
-          name: `${newStoreForm.name} Special Item 1`,
-          description: 'Our bestselling handcrafted specialty prepared fresh on order.',
-          price: 250,
-          unit: '500 gm',
-          imageUrl: PRODUCT_IMAGE_PRESETS[0].url,
-          inStock: true,
-          category: 'Specialty'
-        }
-      ],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    try {
-      const res = await fetch('/api/stores', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newStore)
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        alert(err.error || 'Failed to create store. Slug might be taken.');
-        return;
-      }
-      const savedStore = await res.json();
-      setUserStores((prev) => [savedStore, ...prev]);
-      setCurrentStore(savedStore);
-      setIsCreateStoreModalOpen(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3000);
-    } catch (err) {
-      console.error('Failed to create store:', err);
-      alert('Network error creating store.');
+      setSaveError('Could not save your changes. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -528,7 +285,7 @@ export default function DashboardPage() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-slate-600">Loading your store dashboard...</p>
+          <p className="text-xs font-semibold text-slate-600">Loading your stores…</p>
         </div>
       </div>
     );
@@ -565,65 +322,81 @@ export default function DashboardPage() {
     );
   }
 
-  // User logged in but has no stores yet -> Show "Create First Store" Onboarding
-  if (!currentStore || userStores.length === 0) {
+  if (!currentStore) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2 font-black text-slate-900 text-lg">
-            <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center text-sm font-black">
-              K
-            </span>
-            <span>KadaLink Kerala</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {isPlatformAdmin(user) && (
-              <Link
-                href="/admin"
-                className="px-2.5 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1"
-              >
-                <Shield className="w-3.5 h-3.5" />
-                <span>Admin</span>
-              </Link>
-            )}
-            <div className="flex items-center gap-2">
-              <img src={user.avatar} alt={user.name} className="w-7 h-7 rounded-full border border-slate-200" />
-              <span className="text-xs font-semibold text-slate-700 hidden sm:inline">{user.name}</span>
+      <main className="min-h-screen bg-slate-50">
+        <header className="border-b bg-white">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <Link href="/" className="font-extrabold text-emerald-800">KadaLink</Link>
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              {isPlatformAdmin(user) && <Link href="/admin" className="min-h-11 py-3 font-semibold">Admin</Link>}
+              <button type="button" className="min-h-11 font-semibold" onClick={async()=>{await clearStoredUser();router.push('/');}}>Sign out</button>
             </div>
-            <button
-              onClick={() => {
-                clearStoredUser();
-                router.push('/');
-              }}
-              className="text-xs text-slate-500 hover:text-rose-600 font-semibold"
-            >
-              Sign out
-            </button>
           </div>
         </header>
-
-        <div className="max-w-2xl w-full mx-auto p-6 my-auto space-y-6">
-          <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm text-center space-y-4">
-            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto">
-              <Sparkles className="w-8 h-8" />
+        <div className="mx-auto max-w-4xl space-y-5 p-4 sm:py-9">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-extrabold text-slate-900">Your WhatsApp Stores</h1>
+              <p className="text-xs text-slate-500">Manage your product catalogs, WhatsApp links, and orders.</p>
             </div>
-            <h2 className="text-2xl font-extrabold text-slate-900">
-              Welcome, {user.name.split(' ')[0]}!
-            </h2>
-            <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-              You haven't launched a WhatsApp store yet. Create your first store in 60 seconds with your reserved custom handle and instant WhatsApp ordering!
-            </p>
             <Link
               href="/onboarding"
-              className="px-6 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/20 inline-flex items-center gap-2 transition-all"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 font-bold shadow-xs transition-all"
             >
-              <Plus className="w-4 h-4" />
-              <span>Create My Store in 2 Steps</span>
+              <Plus size={18} />
+              <span>Create New Store</span>
             </Link>
           </div>
+
+          {userStores.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
+                <StoreIcon className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-extrabold text-slate-900 text-base">You haven't created a store yet</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                  Launch your first WhatsApp ordering catalog in under 2 minutes.
+                </p>
+              </div>
+              <Link
+                href="/onboarding"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-2.5 font-bold shadow-xs transition-all"
+              >
+                <Plus size={18} />
+                <span>Create New Store</span>
+              </Link>
+            </div>
+          )}
+
+          {userStores.map(store=>(
+            <article key={store.id} className="space-y-3 rounded-2xl border bg-white p-4">
+              <h2 className="break-words text-lg font-bold">{store.name}</h2>
+              <p className="break-all text-sm text-slate-600">/store/{store.slug}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="min-h-11 rounded-xl bg-emerald-700 px-4 font-semibold text-white"
+                  onClick={()=>{setCurrentStore(store);setActiveTab('products');}}>Manage store</button>
+                <Link href={'/store/'+store.slug} className="rounded-xl border px-4 py-2.5 font-semibold">Open store</Link>
+                <button type="button" className="min-h-11 rounded-xl border px-4 font-semibold"
+                  onClick={()=>navigator.clipboard.writeText(window.location.origin+'/store/'+store.slug).then(()=>{setCopiedLink(true);setTimeout(()=>setCopiedLink(false),2000);})}>{copiedLink?'Copied':'Copy link'}</button>
+              </div>
+            </article>
+          ))}
+
+          {userStores.length > 0 && (
+            <div className="pt-2">
+              <Link
+                href="/onboarding"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 px-4 py-2 font-bold transition-colors"
+              >
+                <Plus size={18} />
+                <span>+ Create Another Store</span>
+              </Link>
+            </div>
+          )}
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -635,7 +408,7 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 flex items-center justify-between">
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <Link href="/" className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-black text-sm">
@@ -645,51 +418,12 @@ export default function DashboardPage() {
           </Link>
           <span className="text-slate-300">/</span>
 
-          {/* Store Switcher Dropdown */}
-          <div className="relative group">
-            <select
-              value={currentStore.id}
-              onChange={(e) => {
-                const selected = userStores.find((s) => s.id === e.target.value);
-                if (selected) setCurrentStore(selected);
-              }}
-              className="text-xs font-extrabold text-slate-800 bg-slate-100 hover:bg-slate-200 border border-slate-200 py-1.5 px-3 rounded-xl focus:outline-none cursor-pointer"
-            >
-              {userStores.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.slug})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Quick Rename Store Button */}
-          <button
-            onClick={openRenameModal}
-            className="text-[11px] font-bold text-slate-700 hover:text-emerald-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
-            title="Change store name & link handle"
-          >
-            <Edit className="w-3.5 h-3.5 text-slate-500" />
-            <span className="hidden sm:inline">Rename</span>
-          </button>
-
-          <Link
-            href="/onboarding"
-            className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>+ New Store</span>
-          </Link>
+          <button type="button" onClick={()=>setCurrentStore(null)}
+            className="min-h-11 font-semibold text-emerald-800 text-sm">See your stores</button>
         </div>
 
         {/* Right actions */}
-        <div className="flex items-center gap-2.5">
-          {saveSuccess && (
-            <span className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full animate-fadeIn">
-              <Check className="w-3.5 h-3.5" /> Saved Live!
-            </span>
-          )}
-
+        <div className="flex flex-wrap items-center gap-2.5">
           {isPlatformAdmin(user) && (
             <Link
               href="/admin"
@@ -718,8 +452,7 @@ export default function DashboardPage() {
             />
             <button
               onClick={() => {
-                clearStoredUser();
-                router.push('/');
+                void clearStoredUser().then(()=>router.push('/'));
               }}
               title="Sign Out"
               className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100"
@@ -732,19 +465,21 @@ export default function DashboardPage() {
 
       {/* Main Container */}
       <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 space-y-6">
+        {saveSuccess && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Changes saved</p>}
+        {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{saveError}</p>}
         {/* CUSTOM SHAREABLE LINK HERO CARD */}
         <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-slate-900 text-white rounded-3xl p-6 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-          <div className="space-y-1.5 flex-1">
+          <div className="space-y-1.5 min-w-0 w-full flex-1">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-md bg-emerald-400/20 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wider border border-emerald-400/30">
                 Permanent Store Link
               </span>
               <span className="text-xs text-emerald-200">Reserved for You</span>
             </div>
-            <h2 className="text-xl font-black text-white">{currentStore.name}</h2>
+            <h2 className="break-words text-xl font-black text-white">{currentStore.name}</h2>
 
             <div className="flex items-center gap-2 pt-1 max-w-xl">
-              <div className="flex-1 bg-black/30 border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-emerald-100 truncate">
+              <div className="flex-1 min-w-0 bg-black/30 border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-emerald-100 truncate">
                 {storeShareableUrl}
               </div>
               <button
@@ -766,14 +501,7 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full md:w-auto">
-            <button
-              onClick={openRenameModal}
-              className="flex-1 md:flex-initial px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold border border-white/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Edit className="w-3.5 h-3.5" />
-              <span>Change Name</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
             <button
               onClick={() => setIsShareModalOpen(true)}
               className="flex-1 md:flex-initial px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
@@ -816,7 +544,7 @@ export default function DashboardPage() {
             }`}
           >
             <Settings className="w-4 h-4" />
-            <span>Store Link, WhatsApp & Delivery</span>
+            <span>Store settings</span>
           </button>
 
           <button
@@ -949,14 +677,14 @@ export default function DashboardPage() {
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
-                <h3 className="text-base font-bold text-slate-800">Store Link & Ordering Settings</h3>
+                <h3 className="text-base font-bold text-slate-800">Store details</h3>
                 <p className="text-xs text-slate-500">
                   Update your store identity, WhatsApp checkout phone, and delivery rates.
                 </p>
               </div>
               <button
                 type="submit"
-                disabled={saving || settingsSlugStatus === 'taken' || settingsNameStatus === 'taken'}
+                disabled={saving}
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -964,107 +692,26 @@ export default function DashboardPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>Store Name *</span>
-                  {settingsNameStatus === 'available' && (
-                    <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Name Available
-                    </span>
-                  )}
-                  {settingsNameStatus === 'taken' && (
-                    <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Name Taken by Others
-                    </span>
-                  )}
-                  {settingsNameStatus === 'checking' && (
-                    <span className="text-[11px] text-slate-400 font-medium animate-pulse">Checking name...</span>
-                  )}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={currentStore.name}
-                  onChange={(e) => {
-                    const newName = e.target.value;
-                    setCurrentStore({ ...currentStore, name: newName });
-                    checkSettingsName(newName);
-                  }}
-                  className={`w-full px-3.5 py-2.5 text-xs border rounded-xl focus:ring-2 focus:outline-none ${
-                    settingsNameStatus === 'taken'
-                      ? 'border-rose-300 focus:ring-rose-500 bg-rose-50/20'
-                      : settingsNameStatus === 'available'
-                      ? 'border-emerald-300 focus:ring-emerald-500'
-                      : 'border-slate-300 focus:ring-emerald-500'
-                  }`}
-                />
-                {settingsNameStatus === 'taken' && (
-                  <p className="text-[11px] text-rose-600 mt-1 font-semibold">{settingsNameError}</p>
-                )}
-                <div className="mt-1.5 flex items-center justify-between">
-                  <span className="text-[10px] text-slate-400">Unique store branding</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const derived = currentStore.name
-                        .toLowerCase()
-                        .replace(/[^a-z0-9-]/g, '-')
-                        .replace(/-+/g, '-')
-                        .replace(/^-|-$/g, '');
-                      setCurrentStore({ ...currentStore, slug: derived });
-                      checkSettingsSlug(derived);
-                    }}
-                    className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 underline cursor-pointer"
-                  >
-                    Sync Web Link to this Name
-                  </button>
-                </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-2 text-sm font-semibold">Store name
+                <input required maxLength={100} className="min-w-0 rounded-xl border p-3 text-base" value={currentStore.name}
+                  onChange={e=>setCurrentStore({...currentStore,name:e.target.value})}/>
+              </label>
+              <div className="grid gap-2 text-sm"><strong>Permanent website link</strong>
+                <bdi className="break-all rounded-xl bg-slate-50 p-3">{storeShareableUrl}</bdi>
               </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>Store Link Handle *</span>
-                  {settingsSlugStatus === 'available' && (
-                    <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Handle Available
-                    </span>
-                  )}
-                  {settingsSlugStatus === 'taken' && (
-                    <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Handle Already Taken
-                    </span>
-                  )}
-                  {settingsSlugStatus === 'checking' && (
-                    <span className="text-[11px] text-slate-400 font-medium animate-pulse">Checking handle...</span>
-                  )}
-                </label>
-                <div className="flex items-center">
-                  <span className="text-xs text-slate-400 bg-slate-100 px-3 py-2.5 border border-r-0 border-slate-300 rounded-l-xl font-mono">
-                    /store/
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={currentStore.slug}
-                    onChange={(e) => {
-                      const newSlug = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-');
-                      setCurrentStore({ ...currentStore, slug: newSlug });
-                      checkSettingsSlug(newSlug);
-                    }}
-                    className={`w-full px-3.5 py-2.5 text-xs border rounded-r-xl focus:ring-2 focus:outline-none font-mono ${
-                      settingsSlugStatus === 'taken'
-                        ? 'border-rose-300 focus:ring-rose-500 bg-rose-50/20'
-                        : settingsSlugStatus === 'available'
-                        ? 'border-emerald-300 focus:ring-emerald-500'
-                        : 'border-slate-300 focus:ring-emerald-500'
-                    }`}
-                  />
-                </div>
-                {settingsSlugStatus === 'taken' && (
-                  <p className="text-[11px] text-rose-600 mt-1 font-semibold">{settingsSlugError}</p>
-                )}
-              </div>
+              <label className="grid gap-2 text-sm font-semibold">Store language
+                <select className="min-w-0 rounded-xl border p-3" value={currentStore.locale||'en'}
+                  onChange={e=>setCurrentStore({...currentStore,locale:e.target.value as Store['locale']})}>
+                  <option value="en">English</option><option value="ml">മലയാളം</option><option value="hi">हिन्दी</option><option value="ar">العربية</option>
+                </select>
+              </label>
+              <label className="grid gap-2 text-sm font-semibold">How customers get orders
+                <select className="min-w-0 rounded-xl border p-3" value={currentStore.deliverySettings.method||'delivery'}
+                  onChange={e=>setCurrentStore({...currentStore,deliverySettings:{...currentStore.deliverySettings,method:e.target.value as Store['deliverySettings']['method']}})}>
+                  <option value="delivery">Delivery</option><option value="pickup">Pickup</option><option value="both">Pickup and delivery</option>
+                </select>
+              </label>
             </div>
 
             <div>
@@ -1091,29 +738,109 @@ export default function DashboardPage() {
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 WhatsApp Ordering Number *
               </label>
-              <div className="relative max-w-sm">
-                <Phone className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="flex gap-2 max-w-sm">
+                <select
+                  value={splitPhoneNumber(currentStore.whatsappNumber).callingCode}
+                  onChange={(e) => {
+                    const newCode = e.target.value;
+                    const national = splitPhoneNumber(currentStore.whatsappNumber).nationalNumber;
+                    const matched = getCountryByCallingCode(newCode);
+                    setCurrentStore({
+                      ...currentStore,
+                      whatsappNumber: newCode + national,
+                      ...(matched ? { currency: matched.currency } : {})
+                    });
+                  }}
+                  className="px-2.5 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.callingCode}>
+                      {c.flag} {c.callingCode}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative flex-1">
+                  <Phone className="w-3.5 h-3.5 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    required
+                    placeholder="90000 00000"
+                    value={splitPhoneNumber(currentStore.whatsappNumber).nationalNumber}
+                    onChange={(e) => {
+                      const code = splitPhoneNumber(currentStore.whatsappNumber).callingCode;
+                      const rawDigits = e.target.value.replace(/[^0-9\s-]/g, '');
+                      setCurrentStore({
+                        ...currentStore,
+                        whatsappNumber: code + rawDigits
+                      });
+                    }}
+                    className="w-full pl-8 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none font-mono font-bold"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1">Select country calling code and enter your WhatsApp number.</p>
+            </div>
+
+            {/* Country & Currency Settings */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100 max-w-md">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Store Country
+                </label>
+                <select
+                  value={
+                    COUNTRIES.find((c) => c.currency === currentStore.currency)?.code ||
+                    (currentStore.whatsappNumber.startsWith('971') || currentStore.whatsappNumber.startsWith('+971') ? 'AE' : 'IN')
+                  }
+                  onChange={(e) => {
+                    const countryCode = e.target.value;
+                    const presetCurrency = getCurrencyForCountry(countryCode);
+                    setCurrentStore({
+                      ...currentStore,
+                      currency: presetCurrency
+                    });
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white font-semibold"
+                >
+                  {COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {c.name} ({c.currency})
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] text-slate-400 mt-0.5">Preset currency updates automatically.</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Preset Currency
+                </label>
                 <input
                   type="text"
-                  required
-                  placeholder="918281096614"
-                  value={currentStore.whatsappNumber}
+                  value={currentStore.currency || 'INR'}
                   onChange={(e) =>
                     setCurrentStore({
                       ...currentStore,
-                      whatsappNumber: e.target.value.replace(/[^0-9]/g, '')
+                      currency: e.target.value.toUpperCase()
                     })
                   }
-                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none font-mono font-bold"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none font-mono font-bold"
                 />
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">Include country code 91 without spaces or + sign.</p>
             </div>
+
+            {currentStore.deliverySettings.method !== 'pickup' && <label className="grid max-w-sm gap-2 text-sm font-semibold">
+              Delivery pricing
+              <select className="rounded-xl border p-3" value={currentStore.deliverySettings.feeMode || 'flat'}
+                onChange={e=>setCurrentStore({...currentStore,deliverySettings:{...currentStore.deliverySettings,feeMode:e.target.value as Store['deliverySettings']['feeMode']}})}>
+                <option value="flat">Flat fee</option><option value="free">Free delivery</option><option value="chat">Confirm in WhatsApp</option>
+              </select>
+            </label>}
 
             {/* Delivery Fees */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-100">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Flat Delivery Fee (₹)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Flat delivery fee</label>
                 <input
                   type="number"
                   min="0"
@@ -1133,7 +860,7 @@ export default function DashboardPage() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Free Delivery Above (₹)
+                  Free delivery above
                 </label>
                 <input
                   type="number"
@@ -1174,7 +901,7 @@ export default function DashboardPage() {
             <div className="pt-4 flex justify-end">
               <button
                 type="submit"
-                disabled={saving || settingsSlugStatus === 'taken'}
+                disabled={saving}
                 className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -1414,180 +1141,6 @@ export default function DashboardPage() {
                   className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer"
                 >
                   {editingProduct ? 'Save Product' : 'Add to Store'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* RENAME STORE MODAL */}
-      {isRenameModalOpen && currentStore && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <Edit className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-slate-900 text-sm">Change Store Name</h3>
-                  <p className="text-[11px] text-slate-500">Pick a new name if not taken by other sellers</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsRenameModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRenameSubmit} className="space-y-4">
-              {/* Current details badge */}
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs space-y-1">
-                <div className="text-slate-400 text-[10px] font-semibold uppercase tracking-wider">Current Active Store:</div>
-                <div className="font-bold text-slate-800">{currentStore.name}</div>
-                <div className="text-slate-500 font-mono text-[11px]">/store/{currentStore.slug}</div>
-              </div>
-
-              {/* New Store Name */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>New Store Name *</span>
-                  {renameStatus.name === 'available' && (
-                    <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Name Available
-                    </span>
-                  )}
-                  {renameStatus.name === 'taken' && (
-                    <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Already Taken
-                    </span>
-                  )}
-                  {renameStatus.name === 'checking' && (
-                    <span className="text-[11px] text-slate-400 font-medium animate-pulse">Checking...</span>
-                  )}
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Enter new store name"
-                  value={renameForm.name}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    let nextSlug = renameForm.slug;
-                    if (renameForm.syncSlug) {
-                      nextSlug = val
-                        .toLowerCase()
-                        .replace(/[^a-z0-9-]/g, '-')
-                        .replace(/-+/g, '-')
-                        .replace(/^-|-$/g, '');
-                    }
-                    setRenameForm({ ...renameForm, name: val, slug: nextSlug });
-                    checkRenameForm(val, nextSlug);
-                  }}
-                  className={`w-full px-3.5 py-2.5 text-xs border rounded-xl focus:ring-2 focus:outline-none ${
-                    renameStatus.name === 'taken'
-                      ? 'border-rose-300 focus:ring-rose-500 bg-rose-50/20'
-                      : renameStatus.name === 'available'
-                      ? 'border-emerald-300 focus:ring-emerald-500'
-                      : 'border-slate-300 focus:ring-emerald-500'
-                  }`}
-                />
-                {renameStatus.name === 'taken' && (
-                  <p className="text-[11px] text-rose-600 mt-1 font-semibold">{renameStatus.nameReason}</p>
-                )}
-              </div>
-
-              {/* Auto sync slug checkbox */}
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={renameForm.syncSlug}
-                  onChange={(e) => {
-                    const isChecked = e.target.checked;
-                    let nextSlug = renameForm.slug;
-                    if (isChecked) {
-                      nextSlug = renameForm.name
-                        .toLowerCase()
-                        .replace(/[^a-z0-9-]/g, '-')
-                        .replace(/-+/g, '-')
-                        .replace(/^-|-$/g, '');
-                    }
-                    setRenameForm({ ...renameForm, syncSlug: isChecked, slug: nextSlug });
-                    checkRenameForm(renameForm.name, nextSlug);
-                  }}
-                  className="rounded text-emerald-600 focus:ring-emerald-500"
-                />
-                <span>Also update web address handle to match name</span>
-              </label>
-
-              {/* Store Web Handle */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center justify-between">
-                  <span>Store Web Handle *</span>
-                  {renameStatus.slug === 'available' && (
-                    <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1">
-                      <Check className="w-3 h-3" /> Handle Available
-                    </span>
-                  )}
-                  {renameStatus.slug === 'taken' && (
-                    <span className="text-[11px] text-rose-600 font-bold flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Handle Taken
-                    </span>
-                  )}
-                </label>
-                <div className="flex items-center">
-                  <span className="text-xs text-slate-400 bg-slate-100 px-3 py-2.5 border border-r-0 border-slate-300 rounded-l-xl font-mono">
-                    /store/
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={renameForm.slug}
-                    onChange={(e) => {
-                      const newSlug = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-');
-                      setRenameForm({ ...renameForm, slug: newSlug, syncSlug: false });
-                      checkRenameForm(renameForm.name, newSlug);
-                    }}
-                    className={`w-full px-3.5 py-2.5 text-xs border rounded-r-xl focus:ring-2 focus:outline-none font-mono ${
-                      renameStatus.slug === 'taken'
-                        ? 'border-rose-300 focus:ring-rose-500 bg-rose-50/20'
-                        : renameStatus.slug === 'available'
-                        ? 'border-emerald-300 focus:ring-emerald-500'
-                        : 'border-slate-300 focus:ring-emerald-500'
-                    }`}
-                  />
-                </div>
-                {renameStatus.slug === 'taken' && (
-                  <p className="text-[11px] text-rose-600 mt-1 font-semibold">{renameStatus.slugReason}</p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsRenameModalOpen(false)}
-                  className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={
-                    saving ||
-                    renameStatus.name === 'taken' ||
-                    renameStatus.slug === 'taken' ||
-                    renameStatus.name === 'checking' ||
-                    renameStatus.slug === 'checking' ||
-                    !renameForm.name.trim() ||
-                    !renameForm.slug.trim()
-                  }
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer flex items-center gap-1.5"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{saving ? 'Saving...' : 'Save New Store Name'}</span>
                 </button>
               </div>
             </form>

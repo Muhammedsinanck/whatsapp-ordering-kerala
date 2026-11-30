@@ -1,0 +1,60 @@
+remove admin button // this should be visible for ckmuhammedsinan@gmail.com and hashimck7@gmail.com only 
+remove kerala // this is not kerala specific 
+remove dashboard // dash board button is confusing , it should be something like see your stores 
+
+// also since this is mostly used by non techical people or who don't have knowledge in the system, first we should ask about the language they are using 
+// based on that they should be able to create one, currently have languages Malayalam, english, arabic, Hindi 
+
+build for home enterprenuers // yea this should be the theme 
+
+Turn Your WhatsApp & Instagram Into An Instant Ordering Store , don't change for now 
+
+
+Explore 2 Live Kerala Demo Stores -> explore our demo stores // thisi should be explore our demo stores, and the phone number should be what they have given whatsapp number during sign up
+// during singup we should ask for whatsapp number of the business. 
+
+permanent reserved link for bio // here mention create permanent reserved link for their website 
+
+view kart better placement // redesign entire cart and checkout process based on the swiggy zomato , or any other well though setup 
+
+chat on whatsapp , whatsapp icon , right hand side 
+// chat on whatsapp should not be on the top of the store,it should be bottom at right bottom with whatsapp symbol, which is the best way 
+
+
+// also mobil ui version is not good , give that a better experience 
+// for example existing seller login, live demos, these 3 thigns come vertical , see if there is any better 
+
+
+
+----------
+
+For image generation - later// image generation feature can be implemented later. not required now 
+
+
+login for buyers // login for buyers we can implement later , not requred now 
+
+-----------------------
+
+whatsapp 
+
+make the whatsapp message very small with necessary details ,such that seller can understand, and for the buyers to get the feel have somethign like 
+my name , my phone if you have some better idea do that. 
+
+my name 
+my phone
+--------
+
+change name of the store, should not be there. it should be there in some store settings or something, see others are doing  
+
+-----------
+ 
+ai features // will think about this later 
+-------------
+
+post order flow // will think about this later
+
+---------------
+
+
+
+

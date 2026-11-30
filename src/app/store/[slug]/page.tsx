@@ -1,29 +1,27 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams } from 'next/navigation';
 import { Store, Product, CartItem } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import CartDrawer from '@/components/CartDrawer';
+import { formatPrice, normalizePhone } from '@/lib/commerce';
+import { CHECKOUT_COPY } from '@/lib/checkout-copy';
+import { STOREFRONT_COPY } from '@/lib/storefront-copy';
+import { LANGUAGES, TRANSLATIONS, type SupportedLanguage } from '@/lib/i18n';
+import WhatsAppIcon from '@/components/WhatsAppIcon';
 import {
-  ShoppingBag,
-  MessageCircle,
   Truck,
-  CheckCircle,
   Plus,
   Minus,
   Sparkles,
-  Search,
-  ExternalLink,
-  ChevronRight,
-  ShieldCheck
+  Search
 } from 'lucide-react';
 import Link from 'next/link';
 
 export default function StorefrontPage() {
   const params = useParams();
   const slug = params?.slug as string;
-  const router = useRouter();
 
   const [store, setStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(true);
@@ -33,52 +31,97 @@ export default function StorefrontPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
+  const [locale, setLocale] = useState<SupportedLanguage>('en');
+  const [testOrder, setTestOrder] = useState(false);
+  const [sampleChat, setSampleChat] = useState(false);
+  const [catalogueNotice, setCatalogueNotice] = useState('');
+  const readyCart = useRef('');
+  const t = TRANSLATIONS[locale];
+  const checkout = CHECKOUT_COPY[locale];
+  const copy = STOREFRONT_COPY[locale];
+
   useEffect(() => {
     if (!slug) return;
+    let active = true;
+    const key = 'kadalink_cart:' + slug;
+    const search = new URLSearchParams(window.location.search);
+    setTestOrder(search.get('test')==='1' || search.get('demo')==='1');
+    setLoading(true);
+    setError(null);
+    setIsCartOpen(false);
+    setSampleChat(false);
+    setCatalogueNotice('');
 
-    fetch(`/api/stores/${slug}`)
+    fetch('/api/stores/' + encodeURIComponent(slug), {cache:'no-store'})
       .then((res) => {
         if (!res.ok) throw new Error('Store not found');
         return res.json();
       })
       .then((data: Store) => {
+        if (!active) return;
+        let quantities: {id:string;quantity:number;price:number}[] = [];
+        try { quantities = JSON.parse(localStorage.getItem(key) || '[]'); } catch {}
+        if (!Array.isArray(quantities)) quantities=[];
+        const restored = quantities.flatMap(item => {
+          if (!item || !Number.isInteger(item.quantity) || item.quantity<=0) return [];
+          const product=data.products.find(product=>product.id===item.id && product.inStock);
+          return product ? [{product,quantity:Math.min(99,item.quantity)}] : [];
+        });
+        setCatalogueNotice(restored.length!==quantities.length ||
+          restored.some(item=>quantities.find(saved=>saved?.id===item.product.id)?.price!==item.product.price) ? 'changed' : '');
+        readyCart.current=key;
+        setCart(restored);
         setStore(data);
+        setLocale(data.locale || 'en');
         setLoading(false);
       })
-      .catch((err) => {
-        console.error(err);
+      .catch(() => {
+        if (!active) return;
         setError('This store could not be found or has not been published yet.');
         setLoading(false);
       });
+    return () => { active=false;readyCart.current=''; };
   }, [slug]);
 
-  // Cart operations
+  useEffect(()=>{
+    const key='kadalink_cart:'+slug;
+    if (readyCart.current!==key || loading) return;
+    try { localStorage.setItem(key, JSON.stringify(cart.map(item=>({
+      id:item.product.id,quantity:item.quantity,price:item.product.price
+    })))); } catch {}
+  },[cart,slug,loading]);
+
   const handleAddToCart = (product: Product) => {
-    setCart((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
-      if (existing) {
-        return prev.map((item) =>
-          item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...prev, { product, quantity: 1 }];
+    if (!product.inStock) return;
+    setCart(previous => {
+      const existing = previous.find(item=>item.product.id===product.id);
+      return existing ? previous.map(item=>item===existing?{...item,quantity:Math.min(99,item.quantity+1)}:item)
+        : [...previous,{product,quantity:1}];
     });
-    setIsCartOpen(true);
   };
 
   const handleUpdateQuantity = (productId: string, quantity: number) => {
-    if (quantity <= 0) {
-      setCart((prev) => prev.filter((item) => item.product.id !== productId));
-    } else {
-      setCart((prev) =>
-        prev.map((item) => (item.product.id === productId ? { ...item, quantity } : item))
-      );
-    }
+    setCart(previous => quantity<=0 ? previous.filter(item=>item.product.id!==productId)
+      : previous.map(item=>item.product.id===productId?{...item,quantity:Math.min(99,quantity)}:item));
   };
 
-  const handleClearCart = () => {
-    setCart([]);
-  };
+  async function openCart() {
+    try {
+      const response = await fetch('/api/stores/'+encodeURIComponent(slug),{cache:'no-store'});
+      if (response.ok) {
+        const latest = await response.json() as Store;
+        const updated = cart.flatMap(item=>{
+          const product = latest.products.find(candidate=>candidate.id===item.product.id&&candidate.inStock);
+          return product ? [{...item,product}] : [];
+        });
+        if (updated.length!==cart.length || updated.some((item,index)=>item.product.price!==cart[index]?.product.price)) setCatalogueNotice('changed');
+        setStore(latest);
+        setCart(updated);
+      }
+    } catch {
+      // The loaded catalogue remains usable if refresh is temporarily unavailable.
+    } finally {setIsCartOpen(true);}
+  }
 
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const cartSubtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
@@ -127,79 +170,82 @@ export default function StorefrontPage() {
     return matchesSearch && matchesCategory;
   });
 
-  const currency = store.currency ? `${store.currency} ` : '₹';
+  const money = (amount:number) => formatPrice(amount,{currency:store.currency,locale});
+  const phone = normalizePhone(store.whatsappNumber);
+  const delivery = store.deliverySettings;
+  const deliveryText = delivery.deliveryNotes || (delivery.method==='pickup'?checkout.pickup:
+    delivery.feeMode==='chat'?t.deliveryToConfirm:delivery.feeMode==='free'?t.freeDelivery:
+    t.flatDelivery+' · '+money(delivery.flatFee));
+  const chatControl =
+    'pointer-events-auto flex items-center justify-center gap-2 rounded-full bg-[#25D366] hover:bg-[#20ba59] active:scale-95 text-white shadow-xl hover:shadow-2xl transition-all duration-200 h-12 w-12 sm:h-auto sm:w-auto p-3 sm:px-4 sm:py-2.5 border border-white/20';
 
   return (
-    <div className={`min-h-screen flex flex-col ${template.bgClass}`}>
+    <div lang={locale} dir={locale==='ar'?'rtl':'ltr'} className={`min-h-screen flex flex-col pb-36 ${template.bgClass}`}>
       {/* Top Banner */}
-      <div className="bg-emerald-700 text-emerald-50 px-4 py-2 text-xs text-center font-medium flex items-center justify-center gap-2">
-        <Truck className="w-3.5 h-3.5" />
-        <span>
-          {store.deliverySettings.deliveryNotes || `Flat ${currency}${store.deliverySettings.flatFee} delivery | Free delivery above ${currency}${store.deliverySettings.freeAboveThreshold}`}
-        </span>
+      <div className="bg-emerald-800 text-emerald-50 px-4 py-2 text-xs flex items-center justify-between gap-3 shadow-inner">
+        <div className="flex min-w-0 items-center gap-2 mx-auto sm:mx-0">
+          <Truck className="w-3.5 h-3.5 flex-shrink-0" />
+          <span className="font-medium truncate">
+            {deliveryText}
+          </span>
+        </div>
+
       </div>
 
+      {testOrder && <p className="bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-900">{copy.test}</p>}
+
       {/* Store Header */}
-      <header className={`${template.headerBg} py-8 px-4 sm:px-6 lg:px-8 transition-colors`}>
+      <header className={`${template.headerBg} py-7 px-4 sm:px-6 lg:px-8 transition-colors border-b border-black/5`}>
         <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
           {store.logoUrl ? (
             <img
               src={store.logoUrl}
               alt={store.name}
-              className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover shadow-lg border-2 border-white/20 flex-shrink-0"
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover shadow-lg border-2 border-white/20 flex-shrink-0"
             />
           ) : (
-            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-white/10 flex items-center justify-center text-3xl font-bold border border-white/20">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/10 flex items-center justify-center text-3xl font-bold border border-white/20">
               {store.name.charAt(0)}
             </div>
           )}
 
-          <div className="flex-1 space-y-2">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{store.name}</h1>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full">
-                  <ShieldCheck className="w-3.5 h-3.5" /> {store.currency === 'AED' ? 'Verified Official Brand' : 'Verified Kerala Seller'}
-                </span>
-              </div>
+              <h1 className="min-w-0 break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{store.name}</h1>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label={copy.storeLanguage}
+                  className="bg-white/15 hover:bg-white/25 text-inherit text-xs font-bold rounded-xl px-2.5 py-1.5 border border-white/20 focus:outline-none cursor-pointer backdrop-blur-xs"
+                  value={locale}
+                  onChange={(event) => setLocale(event.target.value as SupportedLanguage)}
+                >
+                  {LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code} className="bg-slate-900 text-white">
+                      {l.flag} {l.nativeName}
+                    </option>
+                  ))}
+                </select>
 
-              {/* Prominent Header Cart Button */}
-              <button
-                onClick={() => setIsCartOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-slate-900 rounded-xl text-xs font-extrabold shadow-md hover:bg-slate-100 transition-all"
-              >
-                <ShoppingBag className="w-4 h-4 text-emerald-600" />
-                <span>View Cart ({totalCartCount})</span>
                 {totalCartCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">
-                    {currency}{cartSubtotal}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void openCart()}
+                    className="hidden sm:inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 rounded-xl text-xs font-extrabold shadow-sm hover:bg-slate-100 border border-slate-200 transition-all cursor-pointer"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>{t.viewCart} ({totalCartCount})</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-800 text-white text-[10px] font-black">
+                      {money(cartSubtotal)}
+                    </span>
+                  </button>
                 )}
-              </button>
+              </div>
             </div>
 
-            <p className="text-sm font-medium opacity-90">{store.tagline}</p>
-            <p className="text-xs opacity-75 max-w-2xl leading-relaxed">{store.description}</p>
+            <p className="break-words text-sm font-medium opacity-90">{store.tagline}</p>
+            <p className="break-words text-xs opacity-75 max-w-2xl leading-relaxed">{store.description}</p>
 
-            <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-start gap-3">
-              <a
-                href={`https://wa.me/${store.whatsappNumber}?text=${encodeURIComponent(
-                  `Namaskaram ${store.name}! I am browsing your store and had a quick question.`
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#25D366] hover:bg-[#20ba59] text-white rounded-lg text-xs font-semibold shadow-sm transition-all"
-              >
-                <MessageCircle className="w-4 h-4 fill-current" />
-                Chat on WhatsApp
-              </a>
 
-              {store.deliverySettings.deliveryNotes && (
-                <span className="text-xs opacity-80 flex items-center gap-1">
-                  📦 {store.deliverySettings.deliveryNotes}
-                </span>
-              )}
-            </div>
           </div>
         </div>
       </header>
@@ -212,7 +258,7 @@ export default function StorefrontPage() {
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search products..."
+              placeholder={copy.search} aria-label={copy.search}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-4 py-2 text-xs bg-white rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -221,7 +267,7 @@ export default function StorefrontPage() {
 
           {/* Category Chips */}
           {categories.length > 1 && (
-            <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-1">
+            <div className="flex items-center gap-2 min-w-0 max-w-full overflow-x-auto w-full sm:w-auto pb-1">
               {categories.map((cat) => (
                 <button
                   key={cat as string}
@@ -232,7 +278,7 @@ export default function StorefrontPage() {
                       : 'bg-white text-slate-600 border border-slate-200 hover:border-slate-300'
                   }`}
                 >
-                  {cat}
+                  {cat==='All'?copy.all:cat}
                 </button>
               ))}
             </div>
@@ -242,8 +288,8 @@ export default function StorefrontPage() {
         {/* Product Grid */}
         {filteredProducts.length === 0 ? (
           <div className="text-center py-16 bg-white/60 rounded-2xl border border-slate-200 space-y-2">
-            <p className="text-sm font-semibold text-slate-700">No products found</p>
-            <p className="text-xs text-slate-500">Try adjusting your search or category filter.</p>
+            <p className="text-sm font-semibold text-slate-700">{copy.empty}</p>
+            <p className="text-xs text-slate-500">{copy.trySearch}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -256,13 +302,13 @@ export default function StorefrontPage() {
                   className={`flex flex-col rounded-2xl overflow-hidden border transition-all duration-200 ${template.cardBg}`}
                 >
                   {/* Product Image */}
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
-                    <img
+                  {(product.imageUrl || !product.inStock) && <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
+                    {product.imageUrl && <img
                       src={product.imageUrl}
                       alt={product.name}
                       className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
                       loading="lazy"
-                    />
+                    />}
                     {product.unit && (
                       <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-black/70 text-white backdrop-blur-sm">
                         {product.unit}
@@ -270,10 +316,10 @@ export default function StorefrontPage() {
                     )}
                     {!product.inStock && (
                       <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
-                        Out of Stock
+                        {t.soldOut}
                       </span>
                     )}
-                  </div>
+                  </div>}
 
                   {/* Product Info */}
                   <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
@@ -286,10 +332,10 @@ export default function StorefrontPage() {
                       </p>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="text-xs text-slate-400">Price</span>
-                        <div className="text-lg font-extrabold text-slate-900">{currency}{product.price}</div>
+
+                        <div className="text-lg font-extrabold text-slate-900"><bdi>{money(product.price)}</bdi></div>
                       </div>
 
                       {product.inStock ? (
@@ -297,8 +343,8 @@ export default function StorefrontPage() {
                           <div className="flex items-center gap-2">
                             <div className="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1 border border-slate-200">
                               <button
-                                onClick={() => handleUpdateQuantity(product.id, inCart.quantity - 1)}
-                                className="w-7 h-7 flex items-center justify-center rounded-lg bg-white text-slate-800 hover:bg-slate-200 shadow-sm font-bold"
+                                aria-label={checkout.remove+' '+product.name} onClick={() => handleUpdateQuantity(product.id, inCart.quantity - 1)}
+                                className="w-11 h-11 flex items-center justify-center rounded-lg bg-white text-slate-800 hover:bg-slate-200 shadow-sm font-bold"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
@@ -306,18 +352,13 @@ export default function StorefrontPage() {
                                 {inCart.quantity}
                               </span>
                               <button
-                                onClick={() => handleUpdateQuantity(product.id, inCart.quantity + 1)}
-                                className="w-7 h-7 flex items-center justify-center rounded-lg bg-white text-slate-800 hover:bg-slate-200 shadow-sm font-bold"
+                                aria-label={checkout.add+' '+product.name} onClick={() => handleUpdateQuantity(product.id, inCart.quantity + 1)}
+                                className="w-11 h-11 flex items-center justify-center rounded-lg bg-white text-slate-800 hover:bg-slate-200 shadow-sm font-bold"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                            <button
-                              onClick={() => setIsCartOpen(true)}
-                              className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-md transition-all flex items-center gap-1"
-                            >
-                              <span>Checkout</span>
-                            </button>
+
                           </div>
                         ) : (
                           <button
@@ -326,7 +367,7 @@ export default function StorefrontPage() {
                             className="px-4 py-2.5 text-xs font-black text-white rounded-xl shadow-md flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-90 active:scale-95 transition-all"
                           >
                             <Plus className="w-4 h-4 stroke-[3]" />
-                            <span>Add to Cart</span>
+                            <span>{t.addToCart}</span>
                           </button>
                         )
                       ) : (
@@ -334,7 +375,7 @@ export default function StorefrontPage() {
                           disabled
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-400 cursor-not-allowed"
                         >
-                          Sold Out
+                          {t.soldOut}
                         </button>
                       )}
                     </div>
@@ -346,47 +387,91 @@ export default function StorefrontPage() {
         )}
       </main>
 
-      {/* Floating Bottom Cart Bar */}
-      {totalCartCount > 0 && (
-        <div className="sticky bottom-4 z-40 max-w-lg w-full mx-auto px-4">
-          <div className="bg-slate-950 text-white p-3.5 rounded-2xl shadow-2xl flex items-center justify-between border border-slate-800 animate-slideUp">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500 text-slate-950 flex items-center justify-center font-bold">
-                <ShoppingBag className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="text-xs text-slate-300 font-medium">
-                  {totalCartCount} {totalCartCount === 1 ? 'item' : 'items'} in cart
-                </div>
-                <div className="text-sm font-extrabold text-white">{currency}{cartSubtotal}</div>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setIsCartOpen(true)}
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5"
+      {(totalCartCount > 0 || phone) && (
+        <aside
+          dir="ltr"
+          className="pointer-events-none fixed z-40 flex flex-col items-end gap-2.5 transition-all duration-300
+                     inset-x-0 bottom-0 mx-auto w-full max-w-lg px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]
+                     sm:inset-x-auto sm:left-auto sm:right-6 sm:bottom-6 sm:mx-0 sm:w-auto sm:max-w-md sm:px-0 sm:pb-0"
+        >
+          {sampleChat && (
+            <p
+              dir={locale === 'ar' ? 'rtl' : 'ltr'}
+              className="pointer-events-auto max-w-full rounded-xl border bg-white p-3 text-sm shadow-xl"
+              role="status"
             >
-              <span>View Cart & Checkout</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
+              {copy.test}
+            </p>
+          )}
 
+          {phone &&
+            (testOrder ? (
+              <button
+                type="button"
+                aria-label={t.chatOnWhatsApp}
+                title={t.chatOnWhatsApp}
+                aria-expanded={sampleChat}
+                onClick={() => setSampleChat(!sampleChat)}
+                className={chatControl}
+              >
+                <WhatsAppIcon />
+                <span className="hidden sm:inline text-xs font-black tracking-wide">
+                  {t.chatOnWhatsApp}
+                </span>
+              </button>
+            ) : (
+              <a
+                aria-label={t.chatOnWhatsApp}
+                title={t.chatOnWhatsApp}
+                href={'https://wa.me/' + phone}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={chatControl}
+              >
+                <WhatsAppIcon />
+                <span className="hidden sm:inline text-xs font-black tracking-wide">
+                  {t.chatOnWhatsApp}
+                </span>
+              </a>
+            ))}
+
+          {totalCartCount > 0 && (
+            <button
+              type="button"
+              onClick={() => void openCart()}
+              className="pointer-events-auto flex min-h-12 w-full sm:w-80 min-w-0 items-center justify-between gap-3 rounded-2xl bg-emerald-800 hover:bg-emerald-700 active:scale-98 px-5 py-3 text-start font-bold text-white shadow-2xl transition-all border border-emerald-600/40"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-950/40 font-extrabold text-xs text-white">
+                  <bdi>{totalCartCount}</bdi>
+                </span>
+                <span className="text-sm font-extrabold">
+                  <bdi>{money(cartSubtotal)}</bdi>
+                </span>
+              </div>
+              <span dir="auto" className="text-xs font-black tracking-wide uppercase">
+                {t.viewCart} →
+              </span>
+            </button>
+          )}
+        </aside>
+      )}
       {/* Store Footer */}
       <footer className="mt-auto py-8 border-t border-slate-200/60 text-center text-xs text-slate-500 space-y-2 bg-white/40">
-        <div>
-          Powered by{' '}
+        <div className="flex items-center justify-center gap-2">
+          <span>{copy.powered}</span>
           <Link href="/" className="font-bold text-slate-800 hover:text-emerald-600">
-            KadaLink Kerala
-          </Link>{' '}
-          • Zero Login Customer WhatsApp Orders
-        </div>
-        <div className="text-[11px] text-slate-400">
-          Want a store like this for your homemade food or boutique?{' '}
-          <Link href="/" className="underline text-emerald-600 font-semibold">
-            Create your store in 2 minutes
+            KadaLink
           </Link>
+        </div>
+        <div className="pt-2 flex justify-center">
+          <label className="grid gap-1">
+            <span className="sr-only">{copy.storeLanguage}</span>
+            <select aria-label={copy.storeLanguage} className="min-h-11 rounded-xl border bg-white px-3" value={locale}
+              onChange={event=>setLocale(event.target.value as SupportedLanguage)}>
+              {LANGUAGES.map(language=><option key={language.code} value={language.code} lang={language.code}>{language.nativeName}</option>)}
+            </select>
+          </label>
         </div>
       </footer>
 
@@ -397,7 +482,9 @@ export default function StorefrontPage() {
         cart={cart}
         store={store}
         onUpdateQuantity={handleUpdateQuantity}
-        onClearCart={handleClearCart}
+        locale={locale}
+        testOrder={testOrder}
+        catalogueNotice={catalogueNotice ? checkout.catalogueChanged : undefined}
       />
     </div>
   );

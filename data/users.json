@@ -43,5 +43,57 @@
     "password": "password123",
     "avatar": "https://api.dicebear.com/7.x/initials/svg?seed=Hashim%20CK",
     "createdAt": "2026-11-28T00:00:00.000Z"
+  },
+  {
+    "id": "usr-google-117886617943089955042",
+    "name": "Muhammed",
+    "email": "ckmuhammedsinan@gmail.com",
+    "avatar": "https://lh3.googleusercontent.com/a/ACg8ocKMghoZ911MturLt5wE8m0ez0St76jm2VZuC3yoXGkJfA3M7g=s96-c",
+    "role": "admin",
+    "createdAt": "2026-11-27T18:47:44.580Z"
+  },
+  {
+    "id": "usr-google-110217706319181285487",
+    "name": "Abdul Samad",
+    "email": "abdulsamadep7@gmail.com",
+    "avatar": "https://lh3.googleusercontent.com/a/ACg8ocIY39t_KwwqAz6msK_9exzinQURmJQ8whqDmfdz4tnyn9IPVg=s96-c",
+    "role": "seller",
+    "createdAt": "2026-11-28T12:02:09.576Z",
+    "onboardingDraft": {
+      "id": "store-a52304e2-f93a-4132-ae06-d26e16e351b5",
+      "step": "products",
+      "locale": "en",
+      "method": "both",
+      "feeMode": "chat",
+      "whatsappNumber": "918281096614",
+      "name": "RAJU",
+      "country": "IN",
+      "currency": "INR",
+      "fee": "",
+      "productName": "",
+      "productPrice": "",
+      "productPhoto": "",
+      "products": [
+        {
+          "id": "9ffa32f1-3ec7-4c02-b4b4-4a231fbd6c60",
+          "name": "Cream",
+          "price": 23,
+          "imageUrl": "",
+          "description": "",
+          "unit": "",
+          "inStock": true
+        }
+      ]
+    },
+    "businessWhatsapp": "918281096614",
+    "locale": "en"
+  },
+  {
+    "id": "usr-google-114418714524932427217",
+    "name": "Kada Link Kerala",
+    "email": "easykadalink@gmail.com",
+    "avatar": "https://lh3.googleusercontent.com/a/ACg8ocKlDU3WJnMScCqSpcmOH9WMDcOXXX2YmJOTZW3C1Gl62TAHBQ=s96-c",
+    "role": "seller",
+    "createdAt": "2026-11-30T18:26:00.999Z"
   }
 ]

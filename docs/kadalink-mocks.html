@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KadaLink · Product walkthrough</title>
+<style>
+  :root {color-scheme:light;--ink:#172c23;--muted:#53665c;--line:#dbe4de;--green:#116549;--green-dark:#084934;--mint:#e8f3eb;--paper:#f6f8f4;--cream:#f4eee2;--white:#fff}
+  * {box-sizing:border-box}
+  body {margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  button,input,select,textarea {font:inherit;color:inherit}
+  button {cursor:pointer}
+  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible {outline:3px solid #137c5f;outline-offset:3px}
+  input,select,textarea {width:100%;min-width:0;min-height:48px;padding:11px 12px;background:#fff;border:1px solid #a6b9ad;border-radius:10px;font-size:16px}
+  textarea {resize:vertical}
+  p,h1,h2,h3 {margin:0}
+  a {color:var(--green-dark)}
+  img {display:block;max-width:100%;object-fit:cover}
+  bdi {overflow-wrap:anywhere}
+  [hidden] {display:none!important}
+  .mast {background:#123a2c;color:#fff}
+  .mast-inner {max-width:1220px;margin:auto;padding:28px clamp(16px,5vw,58px) 30px;display:flex;align-items:end;justify-content:space-between;gap:18px;flex-wrap:wrap}
+  .wordmark {display:inline-flex;align-items:center;gap:9px;font-size:15px;font-weight:750;letter-spacing:-.02em}
+  .brand-mark {display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--green);color:#fff;font-size:16px;font-weight:750;flex:none}
+  .mast .brand-mark {background:#bbebcc;color:#183e2e}
+  .mast h1 {font-size:clamp(27px,5vw,44px);line-height:1.08;letter-spacing:-.05em;margin-top:13px}
+  .mast p {color:#d9eade;margin-top:9px}
+  .reset {color:#fff;background:transparent;border:1px solid #75988a;border-radius:9px;padding:9px 13px;min-height:44px}
+  .workspace {max-width:1220px;margin:auto;padding:22px clamp(12px,5vw,58px) 44px}
+  .chapters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;background:#e9eee8;padding:5px;border:1px solid #dce5de;border-radius:13px;margin-bottom:23px}
+  .chapters button {border:0;background:none;border-radius:9px;font-weight:680;min-height:44px;padding:7px 5px;color:#3f564a}
+  .chapters button[aria-current] {background:#fff;color:var(--green-dark);box-shadow:0 1px 4px #193e2522}
+  .board {display:grid;grid-template-columns:minmax(145px,.72fr) minmax(0,410px) minmax(170px,.85fr);gap:clamp(18px,4vw,48px);justify-content:center;align-items:start}
+  .overview,.changes {padding-top:13px;min-width:0}
+  .overview h2,.changes h2 {font-size:15px;font-weight:750;margin-bottom:10px}
+  .screen-list {display:grid;gap:4px}
+  .screen-list button {text-align:start;padding:8px 10px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--muted);min-height:44px}
+  .screen-list button[aria-current] {background:var(--mint);color:var(--green-dark);border-color:#c9ddcf;font-weight:700}
+  .changes p {color:var(--muted);font-size:14px;margin-bottom:13px}
+  .device {min-width:0;background:white;border:1px solid #cbd8ce;border-radius:25px;box-shadow:0 14px 40px #17372916;overflow:clip}
+  .app-head {min-height:66px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 17px;border-bottom:1px solid var(--line);background:white}
+  .app-head .end {display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:end}
+  .app-head .wordmark {min-width:0;overflow-wrap:anywhere}
+  .app {min-height:500px;display:flex;flex-direction:column;position:relative;background:#fff}
+  .pad {padding:22px 18px}
+  .stack {display:grid;gap:13px;align-content:start;min-width:0}
+  .small {font-size:13px;color:var(--muted)}
+  .label {font-weight:650;display:grid;gap:6px;min-width:0}
+  .eyebrow {font-size:13px;font-weight:750;letter-spacing:.02em;color:var(--green-dark)}
+  .screen-title {font-size:clamp(25px,5vw,34px);line-height:1.12;letter-spacing:-.045em;overflow-wrap:anywhere}
+  .subhead {font-size:18px;line-height:1.25;letter-spacing:-.015em}
+  .action,.quiet,.text-button {border-radius:10px;min-height:44px;font-weight:700;padding:9px 13px;border:1px solid transparent;overflow-wrap:anywhere}
+  .action {background:var(--green);color:#fff}
+  .action:hover {background:var(--green-dark)}
+  .action:disabled {opacity:.6;cursor:default}
+  .quiet {background:#fff;border-color:#b9cbbf;color:var(--green-dark)}
+  .text-button {background:none;color:var(--green-dark);padding-inline:5px}
+  .underlined {text-decoration:underline;text-underline-offset:3px}
+  .row {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+  .row > * {min-width:0}
+  .wrap {flex-wrap:wrap}
+  .paired {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+  .intro {background:var(--mint);padding-block:28px;gap:14px}
+  .intro .screen-title {max-width:350px}
+  .callout,.store-card,.message {border:1px solid var(--line);border-radius:12px;padding:12px;background:#f8faf7;overflow-wrap:anywhere}
+  .store-card {background:#fff}
+  .demo-image {width:100%;height:126px;border-radius:9px;object-position:center 55%}
+  .choice {width:100%;text-align:start;padding-inline:13px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .choice.selected {background:var(--mint);border-color:#45846b}
+  .progress {height:4px;background:#e7efea;border-radius:2px;overflow:hidden}
+  .progress span {display:block;height:100%;background:var(--green);border-radius:2px}
+  .wizard {padding-top:22px}
+  .wizard .screen-title {margin-top:4px}
+  .wizard .action {width:100%;margin-top:4px}
+  .telephone {display:grid;grid-template-columns:minmax(82px,.42fr) minmax(0,1fr);gap:8px;direction:ltr}
+  .wizard .back {align-self:start;justify-self:start}
+  .settings-link {font-weight:650;color:var(--green-dark);overflow-wrap:anywhere}
+  .shop-hero {position:relative;background:var(--cream);min-height:132px;display:grid;grid-template-columns:minmax(0,1fr) 36%;align-items:center;gap:10px;padding:16px 16px 16px 18px}
+  .shop-hero img {width:100%;height:108px;border-radius:10px}
+  .item-list {display:grid;gap:0}
+  .item {display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .item img {width:58px;height:62px;border-radius:8px}
+  .item-placeholder {width:100%;aspect-ratio:1 / 1;background:var(--mint);border-radius:8px}
+  .product-preview {display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:10px;overflow-wrap:anywhere}
+  .product-preview img {width:48px;height:48px;border-radius:8px}
+  .item strong {overflow-wrap:anywhere}
+  .item p {margin-top:2px}
+  .quantity {display:inline-flex;align-items:center;gap:5px;font-weight:700}
+  .quantity button {width:44px;min-height:44px;padding:4px}
+  .quantity span {min-width:1ch;text-align:center}
+  .dock {margin-top:auto;display:grid;justify-items:end;gap:7px;background:linear-gradient(transparent,#fff 30%);padding:8px 12px max(12px,env(safe-area-inset-bottom));position:sticky;bottom:0}
+  .dock.full {justify-items:stretch}
+  .dock .chat {justify-self:end;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#087448;color:white;border:0;box-shadow:0 2px 8px #15372232}
+  .cart-bar {display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:start;font-size:14px}
+  .total {border-top:1px solid var(--line);padding-top:10px;font-weight:750}
+  .message {white-space:pre-wrap;line-height:1.55;background:var(--mint)}
+  .error {font-size:14px;color:#a12729}
+  .status {color:var(--green-dark);font-size:13px}
+  .error:empty,.status:empty {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .switch-row {min-height:44px}
+  .sticky-actions {margin-top:auto;padding:12px 18px max(12px,env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}
+  @media(max-width:960px) {
+    .item {grid-template-columns:48px minmax(0,1fr) auto;gap:7px}
+    .item img {width:48px;height:55px}
+  }
+  @media(max-width:780px) {
+    .board {grid-template-columns:minmax(0,410px) minmax(125px,195px);gap:16px}
+    .overview {grid-column:1/-1;padding-top:0}
+    .screen-list {display:flex;flex-wrap:wrap;gap:4px}
+    .screen-list button {background:#fff;border-color:var(--line);min-height:44px}
+  }
+  @media(max-width:570px) {
+    .mast-inner {padding-block:19px}
+    .mast h1 {margin-top:8px}
+    .mast p {font-size:14px}
+    .workspace {padding-top:13px}
+    .chapters {margin-bottom:14px}
+    .chapters button {font-size:13px}
+    .board {grid-template-columns:minmax(0,410px);gap:12px}
+    .overview h2 {display:none}
+    .screen-list button {font-size:13px;padding:5px 7px}
+    .changes {padding:4px}
+    .device {border-radius:17px}
+  }
+  @media(max-width:365px) {
+    .app-head {padding-inline:11px}
+    .pad {padding-inline:12px}
+    .quantity {gap:2px}
+    .item {grid-template-columns:39px minmax(0,1fr) auto;gap:6px}
+    .item img {width:39px;height:47px}
+  }
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="mast-inner">
+    <div>
+      <div class="wordmark"><span class="brand-mark" aria-hidden="true">K</span> KadaLink</div>
+      <h1>From setup to first order</h1>
+      <p>A clickable walkthrough for a home entrepreneur and their customer. Use sample details.</p>
+    </div>
+    <button class="reset" type="button" id="reset">Reset demo</button>
+  </div>
+</header>
+<main class="workspace">
+  <nav class="chapters" id="chapters" aria-label="Walkthrough sections"></nav>
+  <div class="board">
+    <aside class="overview"><h2>Screens</h2><nav class="screen-list" id="screen-list" aria-label="Screens in this section"></nav></aside>
+    <section class="device" aria-label="Mobile screen preview" id="device"></section>
+    <aside class="changes"><h2>What changes on this screen</h2><p id="change"></p><p id="detail"></p></aside>
+  </div>
+</main>
+<script>
+  const photos = '../public/images/jumping-cliff/';
+  const sampleItems = [
+    { id:'tote', name:'Canvas tote', detail:'Roomy and lightweight', amount:649, aed:29, photo:'stride-tote-bag-1.jpg' },
+    { id:'sling', name:'Everyday crossbody', detail:'Adjustable shoulder strap', amount:499, aed:22, photo:'glow-tote-bag-5.jpg' },
+    { id:'pouch', name:'Bag charm', amount:349, aed:16, photo:'mint-moves-charms-33.jpg' }
+  ];
+  const chapters = [
+    {label:'Home', screens:[['home','Landing page']]},
+    {label:'Seller setup', screens:[['language','Language'],['account','Account'],['phone','Business WhatsApp'],['storeName','Store name'],['country','Country'],['fulfillment','Pickup or delivery'],['fee','Delivery fee'],['productStart','First 3 products'],['product','Product name'],['price','Price'],['photo','Picture'],['productReview','Products saved'],['publish','Preview and publish'],['live','Share your link']]},
+    {label:'Your stores', screens:[['stores','See your stores'],['settings','Store settings'],['approved','Approved admin view']]},
+    {label:'Buyer order', screens:[['shop','Storefront'],['cart','Cart'],['checkout','Guest checkout'],['handoff','WhatsApp preview']]}
+  ];
+  const notes = {
+    home:['One primary action on mobile. Seller login sits in the header, and the demo link stays within reach.','The page speaks to home entrepreneurs in any market. The hero headline stays as requested.'],
+    language:['The seller chooses a language before creating an account.','Choose Arabic to try the right-to-left setup.'],
+    account:['Google provides a short route. Email setup asks about one account detail at a time.','The demo uses sample account details.'],
+    phone:['Ask for the business WhatsApp number during signup.','Customer chat and checkout will both use this number automatically.'],
+    storeName:['Ask for one thing: the name buyers will see.','The website link is generated later. The seller can use their own script.'],
+    country:['Confirm the business country to suggest the currency.','Country, language, and WhatsApp calling code can differ.'],
+    fulfillment:['Ask how orders get to customers.','Pickup-only shops skip the delivery-fee question.'],
+    fee:['Show the delivery charge before the buyer opens WhatsApp.','Sellers who agree on each delivery individually can choose to confirm the fee in chat.'],
+    productStart:['Invite sellers to add their first three product pictures and details.','One product is enough to publish.'],
+    product:['Ask only for the product name on this screen.','The next screen asks for the price.'],
+    price:['Show the currency while asking for the product price.','The seller can edit products again after publishing.'],
+    photo:['Offer a phone picture or sample photo and make it easy to skip.','Save this product and offer to preview or add another.'],
+    productReview:['Every completed product is saved to the draft.','The seller can preview after one product or add up to three here.'],
+    publish:['Review the storefront, the number, and the link together.','Publishing reserves that link for this store.'],
+    live:['Give the seller a clear next action after publishing.','Copy the link or try the buyer experience without sending a real order.'],
+    stores:['Use “See your stores” as the entry point.','Offer actions to manage settings, open the store, or resume a saved draft.'],
+    settings:['Keep the rename field inside Store settings.','Save a new display name and check that the website link stays the same.'],
+    approved:['The Admin action appears for the two approved accounts.','This screen illustrates how authorized navigation differs.'],
+    shop:['Adding products keeps the buyer in the catalogue.','The cart bar appears after adding an item. The lower-right Chat button sits above it and both stay within the screen.'],
+    cart:['Quantities and current prices are visible before checkout.','The total updates as the buyer makes changes.'],
+    checkout:['Start with the buyer’s name. Their WhatsApp chat provides a reply channel, with an alternate number available.','Only delivery asks for an address. Any delivery fee appears before the buyer proceeds.'],
+    handoff:['Show the destination and the exact short message before opening WhatsApp.','The mock simulates the handoff. The buyer would still tap Send in WhatsApp.']
+  };
+  const collectionCopy = {
+    en:['Add your first 3 product pictures and details','Start with one. You can add more later.','Add a product','What’s the product called?','Save product','Products saved','Add another product','Preview store','Choose a picture','Product','Add a product before publishing.','Choose an image file.'],
+    ml:['ആദ്യത്തെ 3 ഉൽപ്പന്നങ്ങളുടെ ചിത്രങ്ങളും വിവരങ്ങളും ചേർക്കുക','ഒരെണ്ണത്തിൽ തുടങ്ങാം. ബാക്കിയുള്ളവ പിന്നീട് ചേർക്കാം.','ഉൽപ്പന്നം ചേർക്കുക','ഉൽപ്പന്നത്തിന്റെ പേര് എന്താണ്?','ഉൽപ്പന്നം സംരക്ഷിക്കുക','സംരക്ഷിച്ച ഉൽപ്പന്നങ്ങൾ','മറ്റൊരു ഉൽപ്പന്നം ചേർക്കുക','കടയുടെ പ്രിവ്യൂ കാണുക','ഒരു ചിത്രം തിരഞ്ഞെടുക്കുക','ഉൽപ്പന്നം','പ്രസിദ്ധീകരിക്കുന്നതിന് മുമ്പ് ഒരു ഉൽപ്പന്നം ചേർക്കുക.','ഒരു ചിത്ര ഫയൽ തിരഞ്ഞെടുക്കുക.'],
+    hi:['अपने पहले 3 प्रोडक्ट की तस्वीरें और जानकारी जोड़ें','एक से शुरू करें। बाकी बाद में जोड़ सकते हैं।','प्रोडक्ट जोड़ें','प्रोडक्ट का नाम क्या है?','प्रोडक्ट सेव करें','सेव किए गए प्रोडक्ट','एक और प्रोडक्ट जोड़ें','दुकान का प्रीव्यू देखें','तस्वीर चुनें','प्रोडक्ट','प्रकाशित करने से पहले एक प्रोडक्ट जोड़ें।','कोई तस्वीर चुनें।'],
+    ar:['أضف صور وتفاصيل أول 3 منتجات','ابدأ بمنتج واحد. يمكنك إضافة المزيد لاحقًا.','أضف منتجًا','ما اسم المنتج؟','احفظ المنتج','المنتجات المحفوظة','أضف منتجًا آخر','عاين المتجر','اختر صورة','المنتج','أضف منتجًا قبل النشر.','اختر ملف صورة.']
+  };
+  const copy = {
+    en:['Create your account','What’s your business WhatsApp number?','What’s your store called?','Where is your business based?','How will customers get their orders?','What should delivery cost?','What’s the first thing you sell?','How much does it cost?','Add a photo?','Preview your store','Your store is live','Continue','Back','Finish later','Draft saved','Step','Publish store','Copy link','Open store','Try a test order','Continue with Google','Use email','This is where customers’ messages and orders will go.','Store name','Pickup','Delivery','Pickup and delivery','Free delivery','Set a flat fee','Confirm in WhatsApp','Product name','Price','Skip photo','Use sample photo','Business country','Your website link','Ordering number','Save and continue','Settings','Account email','Your name','Create a password','Your customers can see this name.','Add the rest of your products after publishing.','You can add or change photos later.','Continue setup','Change language','Delivery fee','Photo added','Enter a valid phone number.','Please enter a value.','Enter a valid email address.','Use at least 8 characters.','Country calling code'],
+    ml:['അക്കൗണ്ട് ഉണ്ടാക്കുക','ബിസിനസിന്റെ WhatsApp നമ്പർ എന്താണ്?','നിങ്ങളുടെ കടയുടെ പേര് എന്താണ്?','നിങ്ങളുടെ ബിസിനസ് ഏത് രാജ്യത്താണ്?','ഓർഡറുകൾ ഉപഭോക്താക്കൾക്ക് എങ്ങനെ ലഭിക്കും?','ഡെലിവറി നിരക്ക് എത്രയാണ്?','ആദ്യം വിൽക്കാൻ ആഗ്രഹിക്കുന്ന ഉൽപ്പന്നം ഏതാണ്?','ഇതിന്റെ വില എത്രയാണ്?','ഒരു ഫോട്ടോ ചേർക്കണോ?','കടയുടെ പ്രിവ്യൂ','നിങ്ങളുടെ കട ഇപ്പോൾ ലഭ്യമാണ്','തുടരുക','പിന്നോട്ട്','പിന്നീട് പൂർത്തിയാക്കാം','ഡ്രാഫ്റ്റ് സംരക്ഷിച്ചു','ഘട്ടം','കട പ്രസിദ്ധീകരിക്കുക','ലിങ്ക് പകർത്തുക','കട തുറക്കുക','ഒരു പരീക്ഷണ ഓർഡർ നോക്കുക','Google ഉപയോഗിച്ച് തുടരുക','ഇമെയിൽ ഉപയോഗിക്കുക','ഉപഭോക്താക്കളുടെ സന്ദേശങ്ങളും ഓർഡറുകളും ഈ നമ്പറിലേക്കാണ് വരുന്നത്.','കടയുടെ പേര്','നേരിട്ട് വാങ്ങൽ','ഡെലിവറി','നേരിട്ട് വാങ്ങലും ഡെലിവറിയും','സൗജന്യ ഡെലിവറി','സ്ഥിര നിരക്ക് നൽകുക','WhatsApp വഴി സ്ഥിരീകരിക്കുക','ഉൽപ്പന്നത്തിന്റെ പേര്','വില','ഫോട്ടോ ഒഴിവാക്കുക','മാതൃകാ ഫോട്ടോ ഉപയോഗിക്കുക','ബിസിനസിന്റെ രാജ്യം','നിങ്ങളുടെ വെബ്സൈറ്റ് ലിങ്ക്','ഓർഡർ നമ്പർ','സംരക്ഷിച്ച് തുടരുക','ക്രമീകരണങ്ങൾ','ഇമെയിൽ വിലാസം','നിങ്ങളുടെ പേര്','പാസ്‌വേഡ് ഉണ്ടാക്കുക','ഈ പേര് ഉപഭോക്താക്കൾക്ക് കാണാം.','മറ്റ് ഉൽപ്പന്നങ്ങൾ പിന്നീട് ചേർക്കാം.','ഫോട്ടോകൾ പിന്നീട് ചേർക്കുകയോ മാറ്റുകയോ ചെയ്യാം.','സജ്ജീകരണം തുടരുക','ഭാഷ മാറ്റുക','ഡെലിവറി നിരക്ക്','ഫോട്ടോ ചേർത്തു','ശരിയായ ഫോൺ നമ്പർ നൽകുക.','വിവരം നൽകുക.','ശരിയായ ഇമെയിൽ വിലാസം നൽകുക.','കുറഞ്ഞത് 8 അക്ഷരങ്ങൾ നൽകുക.','രാജ്യത്തിന്റെ ഫോൺ കോഡ്'],
+    hi:['अपना खाता बनाएँ','आपके कारोबार का WhatsApp नंबर क्या है?','आपकी दुकान का नाम क्या है?','आपका कारोबार किस देश में है?','ग्राहकों को ऑर्डर कैसे मिलेंगे?','डिलीवरी का शुल्क कितना होगा?','आप सबसे पहले क्या बेचेंगे?','इसकी कीमत कितनी है?','फ़ोटो जोड़ना चाहेंगे?','अपनी दुकान का प्रीव्यू देखें','आपकी दुकान खुल गई है','आगे बढ़ें','वापस','बाद में पूरा करें','ड्राफ़्ट सेव हो गया','चरण','दुकान प्रकाशित करें','लिंक कॉपी करें','दुकान खोलें','एक टेस्ट ऑर्डर आज़माएँ','Google से आगे बढ़ें','ईमेल इस्तेमाल करें','ग्राहकों के संदेश और ऑर्डर इसी नंबर पर आएँगे।','दुकान का नाम','पिकअप','डिलीवरी','पिकअप और डिलीवरी','मुफ़्त डिलीवरी','तय शुल्क रखें','WhatsApp पर तय करें','प्रोडक्ट का नाम','कीमत','फ़ोटो छोड़ें','नमूना फ़ोटो लगाएँ','कारोबार का देश','आपकी वेबसाइट का लिंक','ऑर्डर के लिए नंबर','सेव करके आगे बढ़ें','सेटिंग्स','खाते का ईमेल','आपका नाम','पासवर्ड बनाएँ','यह नाम ग्राहकों को दिखेगा।','बाकी प्रोडक्ट बाद में जोड़ सकते हैं।','आप बाद में फ़ोटो जोड़ या बदल सकते हैं।','सेटअप जारी रखें','भाषा बदलें','डिलीवरी शुल्क','फ़ोटो जुड़ गई','सही फ़ोन नंबर डालें।','यह जानकारी भरें।','सही ईमेल पता डालें।','कम से कम 8 अक्षर डालें।','देश का डायलिंग कोड'],
+    ar:['أنشئ حسابك','ما رقم واتساب لنشاطك التجاري؟','ما اسم متجرك؟','في أي بلد يقع نشاطك التجاري؟','كيف سيستلم العملاء طلباتهم؟','كم تبلغ رسوم التوصيل؟','ما أول منتج تريد بيعه؟','كم سعره؟','هل تريد إضافة صورة؟','عاين متجرك','متجرك متاح الآن','متابعة','رجوع','أكمل لاحقًا','تم حفظ المسودة','الخطوة','انشر المتجر','انسخ الرابط','افتح المتجر','جرّب طلبًا تجريبيًا','تابع باستخدام Google','استخدم البريد الإلكتروني','ستصلك رسائل العملاء وطلباتهم على هذا الرقم.','اسم المتجر','استلام من المتجر','توصيل','استلام وتوصيل','توصيل مجاني','حدد رسومًا ثابتة','تأكيد الرسوم عبر واتساب','اسم المنتج','السعر','تخطّ الصورة','استخدم صورة تجريبية','بلد النشاط التجاري','رابط موقعك','رقم استقبال الطلبات','احفظ وتابع','الإعدادات','البريد الإلكتروني للحساب','اسمك','أنشئ كلمة مرور','سيظهر هذا الاسم للعملاء.','يمكنك إضافة بقية المنتجات بعد النشر.','يمكنك إضافة الصور أو تغييرها لاحقًا.','تابع الإعداد','غيّر اللغة','رسوم التوصيل','تمت إضافة الصورة','أدخل رقم هاتف صالحًا.','يرجى إدخال قيمة.','أدخل بريدًا إلكترونيًا صالحًا.','استخدم 8 أحرف على الأقل.','مفتاح الاتصال الدولي']
+  };
+  const countries = {
+    IN:['India','الهند','भारत','ഇന്ത്യ'],
+    AE:['United Arab Emirates','الإمارات العربية المتحدة','संयुक्त अरब अमीरात','യുണൈറ്റഡ് അറബ് എമിറേറ്റ്സ്']
+  };
+  const sample = () => ({
+    screen:'home', locale:'en', storeName:'Sunday Carry', slug:'sunday-carry', published:false, signedIn:false,
+    code:'+91', phone:'9000000123', country:'IN', fulfillment:'both', feeMode:'flat', fee:80,
+    product:'Canvas tote', price:649, pendingPhoto:'', products:[], qty:{}, draft:false, saved:false,
+    buyerName:'Maya', alternate:false, buyerPhone:'', address:'24 Lake Road, Pune 411001', buyerNote:'',
+    method:'delivery', orderName:'', email:'', password:'', feedback:'', handoff:false
+  });
+  let state = sample();
+  const localPhotos = new Set();
+  const device = document.getElementById('device');
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+  const t = (index) => copy[state.locale][index];
+  const c = (index) => collectionCopy[state.locale][index];
+  const active = () => chapters.findIndex(chapter => chapter.screens.some(([key]) => key === state.screen));
+  const button = (text, action, style='quiet', extra='') => '<button type="button" class="' + style + '" data-action="' + action + '" ' + extra + '>' + esc(text) + '</button>';
+  const submit = (text) => '<button type="submit" class="action">' + esc(text) + '</button>';
+  const heading = (text) => '<h2 class="screen-title" id="preview-title" tabindex="-1">' + esc(text) + '</h2>';
+  const status = () => '<p class="status" role="status">' + esc(state.feedback) + '</p>';
+  const field = (label,key,type='text',extra='') => '<label class="label">' + esc(label) + '<input name="' + key + '" type="' + type + '" value="' + esc(state[key]) + '" ' + extra + '></label>';
+  const options = (items, selected, label) => items.map(([key, text]) => button(text,'pick-' + label + '-' + key,'quiet choice' + (selected===key?' selected':''),'aria-pressed="' + (selected===key) + '"')).join('');
+  const money = (amount) => state.country === 'AE' ? 'AED ' + new Intl.NumberFormat('en-AE').format(amount) : '₹' + new Intl.NumberFormat('en-IN').format(amount);
+  const storeLink = () => 'kadalink.example/store/' + (state.published ? state.slug : proposedLink());
+  function proposedLink() {
+    return state.storeName.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,48).replace(/-$/,'') || 'shop-9k2m';
+  }
+  const businessNumber = () => state.code + ' ' + state.phone;
+  const catalogue = () => state.products.length ? state.products : sampleItems.slice(0,2).map(item=>({
+    id:item.id, name:item.name, price:state.country==='AE'?item.aed:item.amount, photo:photos+item.photo
+  }));
+  const countFor = (item) => state.qty[item.id] || 0;
+  const qty = () => catalogue().reduce((sum,item)=>sum+countFor(item),0);
+  const subtotal = () => catalogue().reduce((sum,item)=>sum+countFor(item)*item.price,0);
+  const fee = () => state.method === 'delivery' && state.feeMode === 'flat' ? Number(state.fee) : 0;
+  const unknown = () => state.method === 'delivery' && state.feeMode === 'chat';
+  const methods = () => state.fulfillment === 'both' ? ['delivery','pickup'] : [state.fulfillment];
+  const canEdit = 'maxlength="70" required';
+  function go(screen, focus=true) {
+    state.screen = screen;
+    state.feedback = '';
+    if (screen === 'cart' || screen === 'checkout' || screen === 'handoff') {
+      if (!qty()) state.qty[catalogue()[0].id]=2;
+      if (!methods().includes(state.method)) state.method=methods()[0];
+    }
+    if (screen === 'handoff') state.handoff=false;
+    render();
+    if (focus) document.getElementById('preview-title')?.focus({preventScroll:true});
+  }
+  function nav(target,label,style='quiet') {return button(label,'go-' + target,style);}
+  function shell(inner, setup=false, shop=false) {
+    const right = setup ? nav('language',t(46),'text-button') : shop ? '' :
+      state.screen==='home' && !state.signedIn ? nav('account','Seller login','text-button') : nav('stores','See your stores','text-button');
+    const direction = setup && state.locale==='ar' ? ' dir="rtl"' : '';
+    const language = setup ? ' lang="' + state.locale + '"' : '';
+    const name = shop ? state.storeName : 'KadaLink';
+    return '<div class="app"' + direction + language + '><header class="app-head"><div class="wordmark"><span class="brand-mark" aria-hidden="true">' + (shop?'S':'K') + '</span>' + esc(name) + '</div><div class="end">' + right + '</div></header>' + inner + '</div>';
+  }
+  function home() {
+    return shell(
+      '<section class="pad intro stack"><p class="eyebrow">Built for home entrepreneurs</p>' +
+      heading('Turn Your WhatsApp & Instagram Into An Instant Ordering Store') +
+      '<p>Show what you sell and take orders in WhatsApp. Create a permanent link for your website.</p>' +
+      nav('language','Create your store','action') + button('Explore our demo stores','demos','text-button underlined') +
+      '</section><section class="pad stack" id="demo-stores"><h3 class="subhead">Explore our demo stores</h3>' +
+      '<div class="store-card stack"><img class="demo-image" src="' + photos + 'stride-tote-bag-2.jpg" alt="Canvas tote from the sample storefront"><div class="row wrap"><strong>Sunday Carry</strong>' + nav('shop','Browse demo','quiet') + '</div></div></section>'
+    );
+  }
+  const wizardOrder=['account','phone','storeName','country','fulfillment','fee','productStart','publish'];
+  const productSteps=['productStart','product','price','photo','productReview'];
+  const productCount = () => '<p class="small">' + esc(c(9)) + ' <bdi>' + Math.min(3,state.products.length+1) + ' / 3</bdi></p>';
+  const productRows = () => state.products.map(item=>'<div class="product-preview">' +
+    (item.photo?'<img src="' + esc(item.photo) + '" alt="">':'<div class="item-placeholder" aria-hidden="true"></div>') +
+    '<div><strong>' + esc(item.name) + '</strong><p class="small"><bdi>' + esc(money(item.price)) + '</bdi></p></div></div>').join('');
+  function wizardContent(title,body,back) {
+    const available = wizardOrder.filter(key=>key!=='fee'||state.fulfillment!=='pickup');
+    const step = Math.max(0,available.indexOf(productSteps.includes(state.screen)?'productStart':state.screen));
+    const progress = Math.round((step+1)*100/available.length);
+    const draft = state.draft ? '<div class="row wrap">' + nav('stores',t(13),'text-button') + '<span class="small">' + esc(t(14)) + '</span></div>' : '';
+    return shell('<section class="pad stack wizard"><div class="row wrap">' + nav(back,t(12),'text-button back') +
+      '<span class="small">' + esc(t(15)) + ' <bdi>' + (step+1) + ' / ' + available.length + '</bdi></span></div>' +
+      '<div class="progress" role="progressbar" aria-label="' + esc(t(15)) + '" aria-valuenow="' + progress + '" aria-valuemin="0" aria-valuemax="100"><span style="width:' + progress + '%"></span></div>' +
+      heading(title) + body + '<p class="error" role="alert"></p>' + draft + status() + '</section>',true);
+  }
+  function wizardForm(title,body,key,back,label=t(11)) {
+    return wizardContent(title,'<form class="stack" data-form="' + key + '" novalidate>' + body + submit(label) + '</form>',back);
+  }
+  function language() {
+    return shell('<section class="pad stack wizard">' + heading('Which language would you like to use?') +
+      '<div class="stack">' + [['en','English'],['ml','മലയാളം'],['hi','हिन्दी'],['ar','العربية']].map(([key,label])=>
+        button(label,'language-' + key,'quiet choice','lang="' + key + '"')).join('') + '</div></section>');
+  }
+  function wizard() {
+    switch (state.screen) {
+      case 'account': return wizardContent(t(0),button(t(20),'google','action')+nav('emailName',t(21),'quiet'),'language');
+      case 'emailName': return wizardForm(t(40),field(t(40),'orderName','text',canEdit),'emailName','account');
+      case 'emailAddress': return wizardForm(t(39),field(t(39),'email','email','required'),'emailAddress','emailName');
+      case 'emailPassword': return wizardForm(t(41),field(t(41),'password','password','minlength="8" required'),'emailPassword','emailAddress');
+      case 'phone': return wizardForm(t(1),'<p class="small">' + esc(t(22)) + '</p><div class="telephone"><select name="code" aria-label="' + esc(t(53)) + '"><option' + (state.code==='+91'?' selected':'') + '>+91</option><option' + (state.code==='+971'?' selected':'') + '>+971</option><option' + (state.code==='+44'?' selected':'') + '>+44</option></select>' +
+        '<input name="phone" value="' + esc(state.phone) + '" type="tel" inputmode="tel" required aria-label="' + esc(t(36)) + '"></div>','phone','account');
+      case 'storeName': return wizardForm(t(2),'<p class="small">' + esc(t(42)) + '</p>'+field(t(23),'storeName','text',canEdit),'storeName','phone');
+      case 'country': {
+        const lang = {en:0,ar:1,hi:2,ml:3}[state.locale];
+        return wizardContent(t(3),options(Object.entries(countries).map(([key,names])=>[key,names[lang] + (key==='AE'?' · AED':' · INR')]),state.country,'country') + button(t(11),'country-next','action'),'storeName');
+      }
+      case 'fulfillment': return wizardContent(t(4),options([['pickup',t(24)],['delivery',t(25)],['both',t(26)]],state.fulfillment,'fulfillment')+button(t(11),'fulfillment-next','action'),'country');
+      case 'fee': return wizardContent(t(5),options([['free',t(27)],['flat',t(28)],['chat',t(29)]],state.feeMode,'fee') +
+        '<form class="stack" data-form="fee" novalidate>' + (state.feeMode==='flat'?field(t(47)+' · '+(state.country==='AE'?'AED':'INR'),'fee','number','min="0" step="0.01" required'):'') + submit(t(11)) + '</form>','fulfillment');
+      case 'productStart': return wizardContent(c(0),'<p>' + esc(c(1)) + '</p>' +
+        (state.products.length ? nav('productReview',c(5),'action') : button(c(2),'start-product','action')),
+        state.fulfillment==='pickup'?'fulfillment':'fee');
+      case 'product': return wizardForm(c(3),productCount()+field(t(30),'product','text',canEdit),'product',state.products.length?'productReview':'productStart');
+      case 'price': return wizardForm(t(7),productCount()+field(t(31)+' · '+(state.country==='AE'?'AED':'INR'),'price','number','min="0.01" step="0.01" required'),'price','product');
+      case 'photo': return wizardContent(t(8),productCount()+'<label class="label">' + esc(c(8)) +
+        '<input name="productPhoto" type="file" accept="image/*"></label>' +
+        (state.pendingPhoto?'<img class="demo-image" src="' + esc(state.pendingPhoto) + '" alt="">'+button(c(4),'save-product','action'):button(t(33),'use-photo','quiet')) +
+        button(t(32),'skip-photo','text-button'),'price');
+      case 'productReview': return wizardContent(c(5),'<p class="small"><bdi>' + state.products.length + ' / 3</bdi></p>' +
+        productRows() + (state.products.length ? nav('publish',c(7),'action') : button(c(2),'start-product','action')) +
+        (state.products.length>0&&state.products.length<3?button(c(6),'start-product','quiet'):''),'productStart');
+      case 'publish': return wizardContent(t(9),'<div class="store-card stack">' +
+        '<h3 class="subhead">' + esc(state.storeName) + '</h3>' + productRows() +
+        '<p class="small">' + esc(t(35)) + '<br><bdi class="settings-link">' + esc(storeLink()) + '</bdi></p>' +
+        '<p class="small">' + esc(t(36)) + ' <bdi>' + esc(businessNumber()) + '</bdi></p></div>' +
+        (state.products.length?button(t(16),'publish-store','action'):'<p>' + esc(c(10)) + '</p>'+button(c(2),'start-product','action')),
+        state.products.length?'productReview':'productStart');
+      case 'live': return shell('<section class="pad stack wizard">' + heading(t(10)) +
+        '<p class="callout"><bdi class="settings-link">' + esc(storeLink()) + '</bdi></p>' +
+        button(t(17),'copy-link','action') + nav('shop',t(18)) + button(t(19),'test-order','quiet') + status() + '</section>',true);
+    }
+  }
+  function stores(approved=false) {
+    const name = esc(state.storeName);
+    return shell('<section class="pad stack">' + heading('See your stores') +
+      (approved?'<div class="row callout"><span>Approved administrator</span>' + button('Admin','admin-view','quiet') + '</div>':'') +
+      '<div class="store-card stack"><div class="row wrap"><h3 class="subhead">' + name +
+      '</h3><span class="small">' + (state.draft&&!state.published?'Draft':'Published') + '</span></div>' +
+      (state.draft&&!state.published ? nav(state.resume||'storeName',t(45),'action') : '<div class="paired">' +
+      nav('settings','Store settings') + nav('shop','Open store') + '</div>' + button('Copy store link','copy-link','text-button')) +
+      '</div>' + nav('language','Create another store','text-button') + status() + '</section>');
+  }
+  function settings() {
+    return shell('<section class="pad stack">' + nav('stores','← See your stores','text-button') + heading('Store settings') +
+      '<form class="stack" data-form="settings" novalidate><h3 class="subhead">Store details</h3>' + field('Store name','storeName','text',canEdit) +
+      '<div class="callout"><p class="small">Your permanent website link</p><bdi class="settings-link">' + esc(storeLink()) +
+      '</bdi></div>' + submit('Save changes') + '</form><p class="error" role="alert"></p>' + status() + '</section>');
+  }
+  function line(item, inCart=false) {
+    const count=countFor(item);
+    const control = (count ? '<div class="quantity">' +
+      button('−','remove-' + item.id,'quiet','aria-label="Remove one ' + esc(item.name) + '"') +
+      '<span aria-live="polite">' + count + '</span>' +
+      button('+','add-' + item.id,'quiet','aria-label="Add one ' + esc(item.name) + '"') + '</div>' :
+      button('Add','add-' + item.id,'quiet','aria-label="Add ' + esc(item.name) + '"'));
+    return '<div class="item">' +
+      (item.photo?'<img src="' + esc(item.photo) + '" alt="">':'<div class="item-placeholder" aria-hidden="true"></div>') +
+      '<div><strong>' + esc(item.name) + '</strong><p class="small"><bdi>' + esc(money(item.price*(inCart?count:1))) + '</bdi></p></div>' + control + '</div>';
+  }
+  const whatsappIcon = '<svg aria-hidden="true" focusable="false" width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-2.9.8.8-2.8-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1-.6-.3c-.2-.1-.8-.4-1-.5-.2-.1-.4-.1-.5.1l-.6.7c-.2.2-.3.2-.5.1a6.5 6.5 0 0 1-2-1.2 6.8 6.8 0 0 1-1.3-1.6c-.1-.2 0-.3.1-.5l.4-.5.2-.3v-.4l-.7-1.6c-.2-.4-.3-.4-.5-.4H9a1 1 0 0 0-.7.3 2.7 2.7 0 0 0-.8 2c0 1.2.9 2.4 1 2.6.2.2 1.7 2.5 4 3.5.6.3 1 .4 1.4.5.5.2 1 .1 1.4.1.4-.1 1.3-.5 1.5-1 .2-.5.2-.9.1-1.1 0-.1-.2-.2-.4-.3z"/></svg>';
+  function shop() {
+    const count=qty();
+    return shell('<div class="shop-hero"><div class="stack">' + heading(state.storeName) +
+      '<p class="small">Bags for your everyday plans.</p></div><img src="' + photos + 'stride-tote-bag-2.jpg" alt="Canvas tote"></div>' +
+      '<section class="pad stack"><h3 class="subhead">Products</h3><div class="item-list">' + catalogue().map(item=>line(item)).join('') + '</div>' + status() + '</section>' +
+      '<div class="dock' + (count?' full':'') + '"><button type="button" class="chat" aria-label="Chat on WhatsApp" data-action="chat">' + whatsappIcon + '</button>' +
+      (count?'<button type="button" data-action="go-cart" class="action cart-bar"><span>' + count + ' ' + (count===1?'item':'items') + ' · <bdi>' +
+        esc(money(subtotal())) + '</bdi></span><span>View cart →</span></button>':'') + '</div>',false,true);
+  }
+  function amounts(includeFee=true) {
+    const displayFee=includeFee&&state.method==='delivery';
+    return '<div class="stack"><div class="row"><span>Items subtotal</span><bdi>' + esc(money(subtotal())) + '</bdi></div>' +
+      (displayFee?'<div class="row"><span>Delivery</span><bdi>' + (unknown()?'To be confirmed':fee()?esc(money(fee())):'Free') + '</bdi></div>':'') +
+      (displayFee&&unknown()?'':'<div class="row total"><span>' + (includeFee?'Total':'Total before delivery') + '</span><bdi>' +
+        esc(money(subtotal()+(includeFee?fee():0))) + '</bdi></div>') + '</div>';
+  }
+  function cart() {
+    return shell('<section class="pad stack">' + nav('shop','← Keep shopping','text-button') + heading('Your cart') +
+      catalogue().filter(countFor).map(item=>line(item,true)).join('') +
+      amounts(methods().length===1) + (methods().length===2?'<p class="small">Choose pickup or delivery at checkout.</p>':'') + '</section>' +
+      '<div class="sticky-actions stack">' + nav('checkout','Continue to checkout','action') + '</div>',false,true);
+  }
+  function checkout() {
+    return shell('<section class="pad stack">' + nav('cart','← Back to cart','text-button') + heading('Checkout') +
+      '<form class="stack" data-form="checkout" novalidate>' + field('Your name','buyerName','text',canEdit) +
+      '<label class="row switch-row"><span>Use a different contact number</span><input style="width:20px;min-height:20px" type="checkbox" name="alternate" ' + (state.alternate?'checked':'') + '></label>' +
+      (state.alternate?field('Contact number with country code','buyerPhone','tel','required'):'<p class="small">The seller can reply in the WhatsApp chat you send from.</p>') +
+      (methods().length===2?'<div class="paired">' + options([['delivery','Delivery'],['pickup','Pickup']],state.method,'method') + '</div>':'<strong>' + (state.method==='pickup'?'Pickup':'Delivery') + '</strong>') +
+      (state.method==='delivery' ? field('Delivery address','address','text','required maxlength="160"') : '<p class="callout">The seller will share pickup details in WhatsApp.</p>') +
+      '<div class="row"><span>Payment</span><span class="small">Confirm in WhatsApp</span></div>' +
+      '<details' + (state.buyerNote?' open':'') + '><summary>Add a note</summary>' + field('Note for the seller','buyerNote','text','maxlength="120"') + '</details>' +
+      amounts() + submit('Review WhatsApp message') + '</form><p class="error" role="alert"></p></section>',false,true);
+  }
+  function orderMessage() {
+    const rows=['Order for ' + state.storeName];
+    catalogue().filter(countFor).forEach(item=>rows.push(countFor(item) + ' × ' + item.name + ' — ' + money(item.price*countFor(item))));
+    if (state.method==='pickup') rows.push('Pickup · Total ' + money(subtotal()));
+    else if (unknown()) rows.push('Items ' + money(subtotal()) + ' · Delivery to be confirmed');
+    else rows.push('Delivery ' + (fee()?money(fee()):'free') + ' · Total ' + money(subtotal()+fee()));
+    rows.push(state.buyerName + ' · ' + (state.alternate?state.buyerPhone:'Contact via this WhatsApp chat'));
+    if (state.method==='delivery') rows.push('Deliver to ' + state.address);
+    if (state.buyerNote.trim()) rows.push('Note: ' + state.buyerNote.trim());
+    return rows.join('\n');
+  }
+  function handoff() {
+    return shell('<section class="pad stack">' + nav('checkout','← Edit checkout','text-button') +
+      heading(state.handoff?'Ready in WhatsApp':'Review your order message') +
+      '<p class="small">To ' + esc(state.storeName) + ' · <bdi>' + esc(businessNumber()) + '</bdi></p>' +
+      '<div class="message">' + esc(orderMessage()) + '</div>' + '<p>Tap Send in WhatsApp to share your order.</p>' +
+      (state.handoff?'<p class="small">Demo preview. Your cart is still available.</p>':button('Open WhatsApp','whatsapp','action')) +
+      button('Copy order details','copy-order','quiet') + status() + '</section>',false,true);
+  }
+  function render() {
+    const emailScreen=state.screen.startsWith('email');
+    const index=emailScreen?1:active();
+    document.getElementById('chapters').innerHTML=chapters.map((chapter,i)=>button(chapter.label,'go-'+chapter.screens[0][0],'',index===i?'aria-current="true"':'')).join('');
+    document.getElementById('screen-list').innerHTML=chapters[index].screens.map(([key,label])=>button(label,'go-'+key,'',state.screen===key||(key==='account'&&emailScreen)?'aria-current="step"':'')).join('');
+    const note=notes[emailScreen?'account':state.screen];
+    document.getElementById('change').textContent=note[0];
+    document.getElementById('detail').textContent=note[1];
+    const views={home,language,stores,approved:()=>stores(true),settings,shop,cart,checkout,handoff};
+    device.innerHTML=(views[state.screen]||wizard)();
+  }
+  function preserve(form) {
+    if (!form) return;
+    for (const [key,value] of new FormData(form)) {
+      if (key==='alternate') continue;
+      state[key]=String(value);
+    }
+  }
+  function advance(screen) {
+    state.draft=!state.published;
+    state.resume=screen;
+    go(screen);
+  }
+  function startProduct() {
+    if (state.products.length>=3) {go('productReview');return;}
+    advance('product');
+  }
+  function saveProduct(photo) {
+    if (state.products.length>=3) {go('productReview');return;}
+    if (!state.product.trim()) {advance('product');return;}
+    if (Number(state.price)<=0 || !Number.isFinite(Number(state.price))) {advance('price');return;}
+    state.products.push({
+      id:sampleItems[state.products.length].id,
+      name:state.product.trim(),
+      price:Number(state.price),
+      photo
+    });
+    state.product='';
+    state.price='';
+    state.pendingPhoto='';
+    advance('productReview');
+  }
+  async function copyText(value, confirmation) {
+    try {
+      await navigator.clipboard.writeText(value);
+      state.feedback=confirmation;
+    } catch {
+      state.feedback='Select and copy the text above.';
+    }
+    const element=device.querySelector('.status');
+    if (element) element.textContent=state.feedback;
+  }
+  document.addEventListener('click',event=>{
+    const control=event.target.closest('[data-action]');
+    if (!control) return;
+    const action=control.dataset.action;
+    if (action.startsWith('go-')) {
+      const destination=action.slice(3);
+      if (destination==='settings' && !state.published) {
+        state.slug=proposedLink();
+        state.published=true;
+      }
+      go(destination);
+      return;
+    }
+    if (action.startsWith('language-')) {state.locale=action.split('-')[1];go(state.draft?state.resume:'account');return;}
+    if (action.startsWith('pick-')) {
+      const [,key,value]=action.split('-');
+      preserve(control.closest('form'));
+      if (key==='country' && state.country!==value) { state.price=value==='AE'?29:649;state.fee=value==='AE'?12:80; }
+      if (state.screen==='checkout') preserve(device.querySelector('form'));
+      state[key==='fee'?'feeMode':key]=value;
+      if (key==='fulfillment' && !methods().includes(state.method)) state.method=methods()[0];
+      render();
+      device.querySelector('[data-action="' + action + '"]')?.focus({preventScroll:true});
+      return;
+    }
+    if (action.startsWith('add-')||action.startsWith('remove-')) {
+      const [operation,id]=action.split('-');
+      state.qty[id]=Math.max(0,(state.qty[id]||0)+(operation==='add'?1:-1));
+      if (state.screen==='cart'&&!qty()) go('shop');
+      else {
+        render();
+        const nextControl=device.querySelector('[data-action="' + action + '"]') || device.querySelector('[data-action="add-' + id + '"]');
+        nextControl?.focus({preventScroll:true});
+      }
+      return;
+    }
+    switch(action) {
+      case 'google': state.signedIn=true;go('phone');break;
+      case 'country-next': advance('fulfillment');break;
+      case 'fulfillment-next': advance(state.fulfillment==='pickup'?'productStart':'fee');break;
+      case 'start-product': startProduct();break;
+      case 'use-photo':
+        state.pendingPhoto=photos+sampleItems[Math.min(2,state.products.length)].photo;
+        render();
+        device.querySelector('[data-action="save-product"]')?.focus();
+        break;
+      case 'save-product': saveProduct(state.pendingPhoto);break;
+      case 'skip-photo': saveProduct('');break;
+      case 'publish-store':
+        if (!state.products.length) break;
+        if(!state.published) state.slug=proposedLink();
+        state.published=true;state.draft=false;go('live');break;
+      case 'test-order': if(!qty()) state.qty[catalogue()[0].id]=1;go('shop');break;
+      case 'demos': document.getElementById('demo-stores').scrollIntoView({block:'nearest'});break;
+      case 'copy-link': void copyText(storeLink(),t(17)+' ✓');break;
+      case 'copy-order': void copyText(orderMessage(),'Order details copied.');break;
+      case 'whatsapp': state.handoff=true;render();document.getElementById('preview-title').focus({preventScroll:true});break;
+      case 'chat': state.feedback='WhatsApp chat for ' + state.storeName + ' · ' + businessNumber() + ' (demo)';device.querySelector('.status').textContent=state.feedback;break;
+      case 'admin-view': device.querySelector('.status').textContent='Admin is available in the approved account view.';break;
+    }
+  });
+  device.addEventListener('change',event=>{
+    if(event.target.name==='alternate') {
+      preserve(event.target.form);
+      state.alternate=event.target.checked;
+      render();
+      device.querySelector('[name="alternate"]').focus({preventScroll:true});
+    }
+    if(event.target.name==='productPhoto') {
+      const photo=event.target.files[0];
+      if (!photo) return;
+      if (!photo.type.startsWith('image/')) {
+        device.querySelector('.error').textContent=c(11);
+        return;
+      }
+      state.pendingPhoto=URL.createObjectURL(photo);
+      localPhotos.add(state.pendingPhoto);
+      render();
+      device.querySelector('[data-action="save-product"]').focus();
+    }
+  });
+  device.addEventListener('submit',event=>{
+    event.preventDefault();
+    const form=event.target;
+    const key=form.dataset.form;
+    if (key!=='settings') preserve(form);
+    const alert=(text,fieldName) => {
+      device.querySelector('.error').textContent=text;
+      form.elements.namedItem(fieldName)?.focus();
+    };
+    if (key==='phone' && !/^\d{7,12}$/.test(state.phone.replace(/[\s()-]/g,''))) return alert(t(49),'phone');
+    if (key==='emailAddress' && !form.elements.email.validity.valid) return alert(t(51),'email');
+    if (key==='emailPassword' && state.password.length<8) return alert(t(52),'password');
+    const invalid=[...form.elements].find(element=>!element.validity.valid||(element.required&&!element.value.trim()));
+    if (invalid) return alert(key==='checkout'?'Please complete this field.':t(50),invalid.name);
+    if(key==='checkout') {
+      if(state.alternate&&!/^\+?[\d\s()-]{8,20}$/.test(state.buyerPhone)) return alert('Enter a contact number with its country code.','buyerPhone');
+      go('handoff');return;
+    }
+    if(key==='settings') {
+      state.storeName=form.elements.storeName.value.trim();
+      state.feedback='Changes saved. Your website link stays the same.';
+      render();return;
+    }
+    if(key==='emailPassword') {state.signedIn=true;state.password='';go('phone');return;}
+    if(key==='emailName'||key==='emailAddress') {go(key==='emailName'?'emailAddress':'emailPassword');return;}
+    const next={phone:'storeName',storeName:'country',fee:'productStart',product:'price',price:'photo'};
+    advance(next[key]);
+  });
+  document.getElementById('reset').addEventListener('click',()=>{
+    localPhotos.forEach(url=>URL.revokeObjectURL(url));
+    localPhotos.clear();
+    state=sample();
+    go('home');
+  });
+  render();
+</script>
+</body>
+</html>

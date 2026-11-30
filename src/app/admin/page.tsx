@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getStoredUser, clearStoredUser, isPlatformAdmin, PRIMARY_ADMIN_EMAIL } from '@/lib/auth';
+import { getStoredUser, clearStoredUser, isPlatformAdmin } from '@/lib/auth';
 import { GoogleUser, Store, Product } from '@/types';
 import {
   ShieldAlert,
@@ -273,7 +273,7 @@ export default function AdminPage() {
             </div>
             <h1 className="text-2xl font-black text-white tracking-tight">KadaLink SuperAdmin</h1>
             <p className="text-xs text-slate-400">
-              Restricted portal. Only the platform owner (<strong>{PRIMARY_ADMIN_EMAIL}</strong>) is permitted to access administrative controls.
+              Restricted portal. Only platform administrators (<strong>ckmuhammedsinan@gmail.com</strong> / <strong>hashimck7@gmail.com</strong>) are permitted to access administrative controls.
             </p>
           </div>
 
@@ -320,7 +320,7 @@ export default function AdminPage() {
                   d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                 />
               </svg>
-              <span>Authenticate with {PRIMARY_ADMIN_EMAIL}</span>
+              <span>Use an approved Google account</span>
             </a>
 
             <p className="text-[11px] text-center text-slate-500">
@@ -374,7 +374,7 @@ export default function AdminPage() {
               </span>
             </div>
             <p className="text-[10px] text-slate-400">
-              Authenticated as: <span className="text-emerald-400 font-mono">{user?.email || PRIMARY_ADMIN_EMAIL}</span>
+              Authenticated as: <span className="text-emerald-400 font-mono">{user?.email}</span>
             </p>
           </div>
         </div>

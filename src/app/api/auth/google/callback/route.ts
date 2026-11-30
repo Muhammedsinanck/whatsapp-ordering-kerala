@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserByEmail, saveUser, getStoresByOwner } from '@/lib/db';
-import { User } from '@/types';
+import { attachSession } from '@/lib/session';
+import { isAdminEmail } from '@/lib/accounts';
 
 // Handles redirect callback from Google OAuth 2.0
 export async function GET(request: NextRequest) {
@@ -10,8 +11,13 @@ export async function GET(request: NextRequest) {
 
   const proto = request.headers.get('x-forwarded-proto') || 'http';
   const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
-  const baseUrl = process.env.NEXTAUTH_URL || process.env.APP_URL || `${proto}://${host}`;
+  const baseUrl = (process.env.KADALINK_DATA_DIR ? '' : process.env.NEXTAUTH_URL || process.env.APP_URL) || `${proto}://${host}`;
   const redirectUri = `${baseUrl}/api/auth/google/callback`;
+
+  const expectedState = request.cookies.get('kadalink_oauth_state')?.value;
+  if (!expectedState || expectedState !== searchParams.get('state')) {
+    return NextResponse.redirect(`${baseUrl}/login?error=invalid_session`);
+  }
 
   if (error || !code) {
     console.warn('Google OAuth error or missing code:', error);
@@ -61,12 +67,12 @@ export async function GET(request: NextRequest) {
     const profile = await userinfoRes.json();
     const cleanEmail = profile.email?.toLowerCase().trim();
 
-    if (!cleanEmail) {
+    if (!cleanEmail || profile.email_verified !== true) {
       return NextResponse.redirect(`${baseUrl}/login?error=no_email_provided`);
     }
 
     // 3. Find or register user in database
-    const isOwnerAdmin = cleanEmail === 'ckmuhammedsinan@gmail.com' || cleanEmail === 'sinan@gmail.com';
+    const isOwnerAdmin = isAdminEmail(cleanEmail);
     let user = await getUserByEmail(cleanEmail);
     if (!user) {
       user = {
@@ -87,18 +93,9 @@ export async function GET(request: NextRequest) {
     const userStores = await getStoresByOwner(cleanEmail);
     const destination = isOwnerAdmin ? '/admin' : userStores.length > 0 ? '/dashboard' : '/onboarding';
 
-    // 5. Redirect and set kadalink_user_session cookie
-    const { password: _, ...safeUser } = user;
     const response = NextResponse.redirect(`${baseUrl}${destination}?auth=google_success`);
-
-    response.cookies.set('kadalink_user_session', JSON.stringify(safeUser), {
-      path: '/',
-      maxAge: 30 * 24 * 60 * 60,
-      sameSite: 'lax',
-      secure: proto === 'https'
-    });
-
-    return response;
+    response.cookies.delete('kadalink_oauth_state');
+    return attachSession(response, user, proto === 'https', true);
   } catch (err) {
     console.error('Google OAuth callback error:', err);
     return NextResponse.redirect(`${baseUrl}/login?error=oauth_internal_error`);

@@ -5,7 +5,7 @@ import { put, list } from '@vercel/blob';
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
 const isVercel = Boolean(process.env.VERCEL);
-const DATA_DIR = isVercel ? path.join('/tmp', 'kadalink-data') : BUNDLED_DATA_DIR;
+const DATA_DIR = process.env.KADALINK_DATA_DIR || (isVercel ? path.join('/tmp', 'kadalink-data') : BUNDLED_DATA_DIR);
 const DB_FILE = path.join(DATA_DIR, 'stores.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 
@@ -204,7 +204,7 @@ let lastUsersSync = 0;
 const CACHE_TTL_MS = 3000; // 3 seconds TTL before re-checking cloud
 
 function hasBlobToken(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  return !process.env.KADALINK_DATA_DIR && Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 }
 
 function ensureLocalDir(): void {
@@ -329,13 +329,13 @@ export async function getStoreBySlug(slug: string): Promise<Store | null> {
 export async function getStoresByOwner(email: string): Promise<Store[]> {
   const stores = await getAllStores();
   const normalized = email.trim().toLowerCase();
-  return stores.filter((s) => s.ownerEmail.toLowerCase() === normalized);
+  return stores.filter((s) => !s.closed && s.ownerEmail.toLowerCase() === normalized);
 }
 
 export async function saveStore(store: Store): Promise<Store> {
   const stores = await getAllStores();
   const index = stores.findIndex(
-    (s) => s.id === store.id || s.slug.toLowerCase() === store.slug.toLowerCase()
+    (s) => s.id === store.id
   );
 
   let updatedStores: Store[];
@@ -382,31 +382,9 @@ export async function saveStore(store: Store): Promise<Store> {
 
 export async function deleteStore(id: string): Promise<boolean> {
   const stores = await getAllStores();
-  const filtered = stores.filter((s) => s.id !== id);
-
-  if (filtered.length === stores.length) {
-    return false;
-  }
-
-  // Update memory
-  memoryStores = filtered;
-  lastStoresSync = Date.now();
-
-  // Update local file
-  writeLocalStores(filtered);
-
-  // Update Vercel Blob
-  if (hasBlobToken()) {
-    try {
-      await put(BLOB_STORES_PATH, JSON.stringify(filtered, null, 2), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
-      });
-    } catch (err) {
-      console.error('Failed to sync deleted store to Vercel Blob:', err);
-    }
-  }
+  const store = stores.find((candidate) => candidate.id === id && !candidate.closed);
+  if (!store) return false;
+  await saveStore({ ...store, closed: true });
 
   return true;
 }
@@ -461,11 +439,7 @@ export async function getAllUsers(): Promise<User[]> {
 export async function getUserByEmail(email: string): Promise<User | null> {
   const users = await getAllUsers();
   const normalized = email.trim().toLowerCase();
-  const user = users.find((u) => u.email.toLowerCase() === normalized) || null;
-  if (user && (normalized === 'ckmuhammedsinan@gmail.com' || normalized === 'sinan@gmail.com')) {
-    user.role = 'admin';
-  }
-  return user;
+  return users.find((u) => u.email.toLowerCase() === normalized) || null;
 }
 
 export async function getUserById(id: string): Promise<User | null> {
@@ -474,10 +448,6 @@ export async function getUserById(id: string): Promise<User | null> {
 }
 
 export async function saveUser(user: User): Promise<User> {
-  const cleanEmail = user.email.toLowerCase().trim();
-  if (cleanEmail === 'ckmuhammedsinan@gmail.com' || cleanEmail === 'sinan@gmail.com') {
-    user.role = 'admin';
-  }
   const users = await getAllUsers();
   const index = users.findIndex(
     (u) => u.id === user.id || u.email.toLowerCase() === user.email.toLowerCase()
@@ -540,4 +510,13 @@ export async function deleteUser(id: string): Promise<boolean> {
   }
 
   return true;
+}
+
+// Serialize store writes within the local server so link checks and saves are one operation.
+let storeWrite = Promise.resolve();
+
+export function withStoreWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const result = storeWrite.then(operation);
+  storeWrite = result.then(() => undefined, () => undefined);
+  return result;
 }

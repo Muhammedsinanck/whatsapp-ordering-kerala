@@ -1,3 +1,5 @@
+import type { SupportedLanguage } from '@/lib/i18n';
+
 export type TemplateId = 'kerala-heritage' | 'boutique-elegance' | 'bakery-fresh' | 'modern-minimal';
 
 export interface Product {
@@ -15,6 +17,9 @@ export interface StoreDeliverySettings {
   flatFee: number;
   freeAboveThreshold: number;
   deliveryNotes?: string;
+  method?: 'pickup' | 'delivery' | 'both';
+  feeMode?: 'flat' | 'free' | 'chat';
+  paymentMethods?: ('upi' | 'cod' | 'chat')[];
 }
 
 export interface Store {
@@ -32,7 +37,10 @@ export interface Store {
   templateId: TemplateId;
   logoUrl?: string;
   bannerUrl?: string;
-  currency?: string; // e.g. "AED" or "₹"
+  currency?: string; // ISO currency code or a legacy symbol
+  locale?: SupportedLanguage;
+  country?: string;
+  closed?: boolean;
   deliverySettings: StoreDeliverySettings;
   products: Product[];
   createdAt: string;
@@ -59,6 +67,9 @@ export interface User {
   email: string;
   name: string;
   phone?: string;
+  businessWhatsapp?: string;
+  locale?: SupportedLanguage;
+  onboardingDraft?: OnboardingDraft;
   password?: string;
   avatar: string;
   role?: 'admin' | 'seller';
@@ -67,3 +78,22 @@ export interface User {
 
 export type GoogleUser = User;
 export type AuthUser = User;
+
+export type OnboardingStep = 'language' | 'account' | 'email' | 'password' | 'phone' | 'name' | 'country' | 'currency' | 'fulfillment' | 'fee' | 'feeAmount' | 'products' | 'productName' | 'productPrice' | 'productPhoto' | 'review';
+
+export interface OnboardingDraft {
+  id: string;
+  step: OnboardingStep;
+  locale: SupportedLanguage;
+  whatsappNumber: string;
+  name: string;
+  country: string;
+  currency: string;
+  method: 'pickup' | 'delivery' | 'both';
+  feeMode: 'flat' | 'free' | 'chat';
+  fee: string;
+  products: Product[];
+  productName: string;
+  productPrice: string;
+  productPhoto: string;
+}

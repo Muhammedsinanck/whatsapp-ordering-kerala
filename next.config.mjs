@@ -6,6 +6,7 @@ const __dirname = path.dirname(__filename);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.KADALINK_DATA_DIR ? '.next-local' : '.next',
   outputFileTracingRoot: __dirname,
   images: {
     remotePatterns: [

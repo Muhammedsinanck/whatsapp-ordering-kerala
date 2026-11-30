@@ -1,1 +1,5 @@
-export { default } from '../onboarding/page';
+import { redirect } from 'next/navigation';
+
+export default function SetupPage() {
+  redirect('/onboarding');
+}

@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Kerala WhatsApp Store Builder | Mini Shopify for WhatsApp Commerce',
-  description: 'Launch your custom WhatsApp ordering store in Kerala in 2 minutes. Simple Google login, custom templates, UPI QR checkout, and direct WhatsApp ordering.',
+  title: 'KadaLink | Instant WhatsApp & Instagram Ordering Store',
+  description: 'Turn your WhatsApp & Instagram into an instant ordering store in 2 minutes. Built for home entrepreneurs worldwide.',
 };
 
 export default function RootLayout({

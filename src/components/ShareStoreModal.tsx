@@ -86,7 +86,7 @@ export default function ShareStoreModal({ isOpen, onClose, store }: ShareStoreMo
               </button>
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
-              Paste this link into your <strong>Instagram Bio</strong>, WhatsApp Status, or send it to customers.
+              Share this official <strong>Website Link</strong> on WhatsApp, social media, or send it directly to customers.
             </p>
           </div>
 
