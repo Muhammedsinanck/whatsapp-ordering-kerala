@@ -44,7 +44,7 @@ export async function PUT(request: NextRequest) {
     if (typeof input.id !== 'string' || !/^store-[\da-f-]{36}$/i.test(input.id)
       || !allowedSteps.includes(input.step) || !['en','ml','hi','ar'].includes(input.locale)
       || !['pickup','delivery','both'].includes(input.method) || !['flat','free','chat'].includes(input.feeMode)
-      || !Array.isArray(input.products) || input.products.length > 3) {
+      || !Array.isArray(input.products) || input.products.length > 20) {
       return NextResponse.json({ error: 'Check your store setup and try again.' }, { status: 400 });
     }
     const products = input.products.map(cleanProduct);
@@ -53,8 +53,10 @@ export async function PUT(request: NextRequest) {
       id: input.id, step: input.step, locale: input.locale, method: input.method, feeMode: input.feeMode,
       whatsappNumber: normalizePhone(input.whatsappNumber || ''),
       name: input.name.trim().slice(0, 100),
-      country: /^[A-Z]{2}$/.test(input.country) ? input.country : '',
-      currency: /^[A-Z]{3}$/.test(input.currency) ? input.currency : '',
+      tagline: typeof input.tagline === 'string' ? input.tagline.trim().slice(0, 140) : '',
+      description: typeof input.description === 'string' ? input.description.trim().slice(0, 500) : '',
+      country: /^[A-Z]{2}$/.test(input.country) ? input.country : 'IN',
+      currency: /^[A-Z]{3}$/.test(input.currency) ? input.currency : 'INR',
       fee: input.fee.slice(0, 16),
       productName: input.productName.trim().slice(0, 100),
       productPrice: input.productPrice.slice(0, 16),

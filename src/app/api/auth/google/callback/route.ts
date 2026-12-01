@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getUserByEmail, saveUser, getStoresByOwner } from '@/lib/db';
+import { getUserByEmail, saveUser } from '@/lib/db';
 import { attachSession } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
 
@@ -89,12 +89,14 @@ export async function GET(request: NextRequest) {
       await saveUser(user);
     }
 
-    // 4. Decide destination: admin goes to /admin, existing store owners go to /dashboard, new users go to /onboarding
-    const userStores = await getStoresByOwner(cleanEmail);
-    const destination = isOwnerAdmin ? '/admin' : userStores.length > 0 ? '/dashboard' : '/onboarding';
+    // 4. Respect intent: Store setup returns to /onboarding; plain Google login returns to front page / (or /admin for admins)
+    const nextCookie = request.cookies.get('kadalink_oauth_next')?.value;
+    const safeNext = nextCookie && ['/', '/onboarding', '/dashboard'].includes(nextCookie) ? nextCookie : '/';
+    const destination = safeNext === '/onboarding' ? '/onboarding' : isOwnerAdmin ? '/admin' : safeNext;
 
     const response = NextResponse.redirect(`${baseUrl}${destination}?auth=google_success`);
     response.cookies.delete('kadalink_oauth_state');
+    response.cookies.delete('kadalink_oauth_next');
     return attachSession(response, user, proto === 'https', true);
   } catch (err) {
     console.error('Google OAuth callback error:', err);

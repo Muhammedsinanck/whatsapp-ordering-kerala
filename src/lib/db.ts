@@ -55,144 +55,476 @@ const INITIAL_USERS: User[] = [
 
 const INITIAL_STORES: Store[] = [
   {
-    id: 'store-malabar-taste',
-    slug: 'malabar-taste',
-    name: 'Malabar Taste Homemade',
-    tagline: 'Authentic Malabar Pickles, Coconut Oil Chips & Wayanad Honey',
-    description: 'Made with authentic Kozhikode grandma recipes in 100% pure cold-pressed coconut oil. No artificial preservatives or colors. Shipped freshly packed anywhere in Kerala & India.',
+    id: 'store-sweet-tooth-bakery',
+    slug: 'sweet-tooth-bakery',
+    name: 'Sweet Tooth Studio',
+    tagline: 'Fresh custom cakes, brownies & dessert jars baked to order',
+    description: 'Handcrafted home bakery specializing in rich chocolate truffle cakes, Kerala tender coconut (Elaneer) cakes, and fudgy brownies made fresh with pure butter.',
     whatsappNumber: '918281096614',
-    upiId: 'malabartaste@okaxis',
-    upiName: 'Malabar Taste Homemade',
-    ownerEmail: 'sinan@gmail.com',
-    ownerName: 'Sinan C.K.',
-    ownerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    templateId: 'kerala-heritage',
-    logoUrl: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=200&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=1200&auto=format&fit=crop&q=80',
-    deliverySettings: {
-      flatFee: 50,
-      freeAboveThreshold: 500,
-      deliveryNotes: 'Speed Post / Courier dispatch within 24 hours across Kerala'
-    },
-    products: [
-      {
-        id: 'prod-1',
-        name: "Grandma's Cut Mango Pickle (Kanni Manga)",
-        description: 'Traditional Kozhikode tender green mango pickled in cold-pressed gingelly oil, mustard, and authentic ground spices.',
-        price: 180,
-        unit: '500 gm',
-        imageUrl: 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=600&auto=format&fit=crop&q=80',
-        inStock: true,
-        category: 'Pickles'
-      },
-      {
-        id: 'prod-2',
-        name: 'Malabar King Fish Pickle (Ayakkura Achar)',
-        description: 'Fresh sea King Fish chunks slow-fried and pickled in rich garlic-ginger spicy gravy. Customer favorite!',
-        price: 340,
-        unit: '400 gm',
-        imageUrl: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=600&auto=format&fit=crop&q=80',
-        inStock: true,
-        category: 'Pickles'
-      },
-      {
-        id: 'prod-3',
-        name: 'Crispy Nendran Banana Chips in Coconut Oil',
-        description: 'Thinly sliced A-grade Nendran bananas fried fresh daily in 100% pure coconut oil with sea salt and turmeric.',
-        price: 190,
-        unit: '500 gm',
-        imageUrl: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600&auto=format&fit=crop&q=80',
-        inStock: true,
-        category: 'Snacks'
-      },
-      {
-        id: 'prod-4',
-        name: 'Raw Wayanad Wild Forest Honey',
-        description: '100% raw, unheated wild honey collected sustainably from the deep forests of Wayanad, Kerala.',
-        price: 450,
-        unit: '500 gm',
-        imageUrl: 'https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=600&auto=format&fit=crop&q=80',
-        inStock: true,
-        category: 'Honey & Spices'
-      },
-      {
-        id: 'prod-5',
-        name: 'Homemade Puli Inji (Ginger Chutney)',
-        description: 'Authentic Kerala Onam feast special prepared with fresh organic ginger, jaggery, tamarind, and green chillies.',
-        price: 160,
-        unit: '350 gm',
-        imageUrl: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600&auto=format&fit=crop&q=80',
-        inStock: true,
-        category: 'Pickles'
-      }
-    ],
-    createdAt: '2026-11-25T10:00:00.000Z',
-    updatedAt: '2026-11-25T10:00:00.000Z',
-  },
-  {
-    id: 'store-kochi-cakes',
-    slug: 'kochi-cakes',
-    name: 'Kochi Cake Studio',
-    tagline: 'Handcrafted Artisan Cakes & Brownies in Kakkanad',
-    description: 'Freshly baked artisan cakes, brownies, and dessert jars made with premium Belgian chocolate and 100% dairy butter. Same-day delivery across Kochi.',
-    whatsappNumber: '918281096614',
-    upiId: 'kochycakes@icici',
-    upiName: 'Kochi Cake Studio',
-    ownerEmail: 'anjali@gmail.com',
-    ownerName: 'Anjali Nair',
-    ownerAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
     templateId: 'bakery-fresh',
-    logoUrl: 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=200&auto=format&fit=crop&q=80',
-    bannerUrl: 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=1200&auto=format&fit=crop&q=80',
+    logoUrl: '/images/demos/bakery-chocolate-cake.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
     deliverySettings: {
-      flatFee: 70,
-      freeAboveThreshold: 800,
-      deliveryNotes: 'Direct delivery via Dunzo/Porter within Ernakulam/Kochi'
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
     },
     products: [
       {
-        id: 'cake-1',
-        name: 'Belgian Double Chocolate Fudge Cake',
-        description: 'Decadent 55% Belgian chocolate ganache layered with moist cocoa sponge. Melt-in-mouth texture.',
+        id: 'demo-bake-1',
+        name: 'Belgian Chocolate Truffle Cake',
+        description: 'Rich 55% Belgian dark chocolate ganache layered over soft homemade cocoa sponge.',
         price: 850,
         unit: '1 Kg',
-        imageUrl: 'https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=600&auto=format&fit=crop&q=80',
+        imageUrl: '/images/demos/bakery-chocolate-cake.jpg',
         inStock: true,
         category: 'Cakes'
       },
       {
-        id: 'cake-2',
-        name: 'Signature Lotus Biscoff Cheesecake Jars',
-        description: 'Set of two jars filled with creamy baked New York cheesecake and crunchy caramelised Biscoff spread.',
-        price: 280,
-        unit: 'Pack of 2',
-        imageUrl: 'https://images.unsplash.com/photo-1565958011703-44f9829ba187?w=600&auto=format&fit=crop&q=80',
-        inStock: true,
-        category: 'Dessert Jars'
-      },
-      {
-        id: 'cake-3',
-        name: 'Fresh Tender Coconut (Elaneer) Cake',
-        description: 'Our viral Kerala specialty: Soft vanilla sponge infused with fresh tender coconut cream and crushed coconut jelly.',
+        id: 'demo-bake-2',
+        name: 'Tender Coconut (Elaneer) Cake',
+        description: 'Soft vanilla sponge infused with fresh tender coconut cream and toasted almond slivers.',
         price: 790,
         unit: '1 Kg',
-        imageUrl: 'https://images.unsplash.com/photo-1535141192574-5d4897c13136?w=600&auto=format&fit=crop&q=80',
+        imageUrl: '/images/demos/bakery-elaneer-cake.jpg',
         inStock: true,
         category: 'Cakes'
       },
       {
-        id: 'cake-4',
+        id: 'demo-bake-3',
         name: 'Fudgy Walnut Brownie Box',
-        description: 'Six dense, chewy dark chocolate brownies topped with roasted California walnuts.',
+        description: 'Six dense dark chocolate brownies topped with roasted walnuts.',
         price: 420,
         unit: 'Box of 6',
-        imageUrl: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=600&auto=format&fit=crop&q=80',
+        imageUrl: '/images/demos/bakery-brownie-box.jpg',
         inStock: true,
         category: 'Brownies'
       }
     ],
-    createdAt: '2026-11-25T10:00:00.000Z',
-    updatedAt: '2026-11-25T10:00:00.000Z',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-aira-boutique',
+    slug: 'aira-boutique',
+    name: 'Aira Handloom Boutique',
+    tagline: 'Kerala Kasavu sarees, chikankari kurtis & festive ethnic wear',
+    description: 'Curated handloom sarees, pastel embroidered kurtis, and festive ethnic collections shipped across India and the Gulf.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    templateId: 'boutique-elegance',
+    logoUrl: '/images/demos/dress-kasavu-saree.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'demo-dress-1',
+        name: 'Kerala Kasavu Handloom Saree',
+        description: 'Pure handwoven ivory cotton Kasavu saree finished with classic gold zari border.',
+        price: 2450,
+        unit: 'With Blouse',
+        imageUrl: '/images/demos/dress-kasavu-saree.jpg',
+        inStock: true,
+        category: 'Sarees'
+      },
+      {
+        id: 'demo-dress-2',
+        name: 'Rose Chikankari Cotton Kurti',
+        description: 'Breathable soft cotton dusty-rose kurti featuring delicate hand-stitched chikankari.',
+        price: 1190,
+        unit: 'M / L / XL',
+        imageUrl: '/images/demos/dress-chikankari-kurti.jpg',
+        inStock: true,
+        category: 'Kurtis'
+      },
+      {
+        id: 'demo-dress-3',
+        name: 'Champagne Silk Dupatta Set',
+        description: 'Festive champagne silk kurta pair matched with sheer floral-embroidered organza dupatta.',
+        price: 1650,
+        unit: 'Free Size',
+        imageUrl: '/images/demos/dress-silk-dupatta.jpg',
+        inStock: true,
+        category: 'Festive Sets'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-canvas-backwaters',
+    slug: 'canvas-backwaters',
+    name: 'Canvas & Backwaters Art',
+    tagline: 'Original Kerala backwater paintings, Kathakali portraits & watercolors',
+    description: 'Independent painting studio offering handpainted framed acrylic canvases, Kathakali portraits, and bespoke watercolor artwork.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    templateId: 'artisan-gallery',
+    logoUrl: '/images/demos/craft-kerala-painting.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'demo-paint-1',
+        name: 'Kerala Backwaters Acrylic Painting',
+        description: 'Original handpainted acrylic canvas framed in natural teak wood.',
+        price: 1850,
+        unit: '16 × 20 in',
+        imageUrl: '/images/demos/craft-kerala-painting.jpg',
+        inStock: true,
+        category: 'Paintings'
+      },
+      {
+        id: 'demo-paint-2',
+        name: 'Kathakali Classical Canvas Art',
+        description: 'Vibrant handpainted Kerala Kathakali portrait on stretched gallery canvas.',
+        price: 2200,
+        unit: '18 × 24 in',
+        imageUrl: '/images/demos/painting-kathakali-canvas.jpg',
+        inStock: true,
+        category: 'Paintings'
+      },
+      {
+        id: 'demo-paint-3',
+        name: 'Custom Pastel Watercolor Painting',
+        description: 'Hand-painted textured cotton sheet watercolor art made to order.',
+        price: 1490,
+        unit: 'A3 Sheet',
+        imageUrl: '/images/demos/painting-watercolor-floral.jpg',
+        inStock: true,
+        category: 'Watercolors'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-hands-loom-crafts',
+    slug: 'hands-loom-crafts',
+    name: 'Hands & Loom Crafts',
+    tagline: 'Hand-knotted macramé, painted terracotta & woven home baskets',
+    description: 'Sustainable handcrafted home decor: natural cotton macramé hangings, painted terracotta planters, and handwoven baskets.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    templateId: 'modern-minimal',
+    logoUrl: '/images/demos/craft-macrame-wall.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'demo-craft-1',
+        name: 'Handmade Cotton Macramé Hanging',
+        description: 'Hand-knotted 100% natural cotton wall decor piece mounted on driftwood.',
+        price: 690,
+        unit: '1 Piece',
+        imageUrl: '/images/demos/craft-macrame-wall.jpg',
+        inStock: true,
+        category: 'Wall Decor'
+      },
+      {
+        id: 'demo-craft-2',
+        name: 'Handpainted Terracotta Planters',
+        description: 'Set of two geometric handpainted indoor ceramic desk pots with drainage.',
+        price: 480,
+        unit: 'Set of 2',
+        imageUrl: '/images/demos/craft-terracotta-planter.jpg',
+        inStock: true,
+        category: 'Planters'
+      },
+      {
+        id: 'demo-craft-3',
+        name: 'Handwoven Seagrass Basket',
+        description: 'Multi-purpose sturdy woven storage basket crafted by local artisans.',
+        price: 750,
+        unit: 'Medium',
+        imageUrl: '/images/demos/craft-woven-basket.jpg',
+        inStock: true,
+        category: 'Baskets'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-zari-handmade-jewels',
+    slug: 'zari-handmade-jewels',
+    name: 'Zari Handmade Jewels',
+    tagline: 'Handmade Kundan chokers, stone drops & minimalist daily jewellery',
+    description: 'Boutique handmade festive and everyday jewellery crafted with pearls, emerald-cut stones, and anti-tarnish brass findings.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    templateId: 'jewel-luxe',
+    logoUrl: '/images/demos/jewel-bridal-bangles.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'demo-jewel-1',
+        name: 'Kundan Pearl Choker & Jhumka Set',
+        description: 'Hand-assembled Kundan stone festive choker necklace paired with matching pearl jhumkas.',
+        price: 1890,
+        unit: 'Bridal Set',
+        imageUrl: '/images/demos/jewel-bridal-bangles.jpg',
+        inStock: true,
+        category: 'Sets'
+      },
+      {
+        id: 'demo-jewel-2',
+        name: 'Emerald Stone Gold Drop Earrings',
+        description: 'Faceted emerald-green teardrop earrings set in gold-toned halo frames.',
+        price: 650,
+        unit: '1 Pair',
+        imageUrl: '/images/demos/jewel-gold-set.jpg',
+        inStock: true,
+        category: 'Earrings'
+      },
+      {
+        id: 'demo-jewel-3',
+        name: 'Layered Pendant & Rose Cuff Set',
+        description: 'Minimalist daily-wear layered crystal pendant necklace with matching rose-gold bracelet cuff.',
+        price: 890,
+        unit: '3-Piece Set',
+        imageUrl: '/images/demos/jewel-gold-earrings.jpg',
+        inStock: true,
+        category: 'Daily Wear'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-malabar-heritage-kitchen',
+    slug: 'malabar-heritage-kitchen',
+    name: 'Malabar Heritage Kitchen',
+    tagline: 'Authentic homemade pickles, coconut oil banana chips & whole spices',
+    description: 'Small-batch homemade Malabar pickles, crispy Nendran chips fried in pure coconut oil, and farm-fresh Kerala spices.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    templateId: 'kerala-heritage',
+    logoUrl: '/images/demos/food-mango-pickle.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'demo-food-1',
+        name: "Grandma's Cut Mango Pickle",
+        description: 'Traditional tender green mango pickled in gingelly oil and roasted Malabar spices.',
+        price: 220,
+        unit: '500 gm',
+        imageUrl: '/images/demos/food-mango-pickle.jpg',
+        inStock: true,
+        category: 'Pickles'
+      },
+      {
+        id: 'demo-food-2',
+        name: 'Coconut Oil Nendran Banana Chips',
+        description: 'Thinly sliced crisp Kerala Nendran banana chips fried fresh in pure coconut oil.',
+        price: 190,
+        unit: '500 gm',
+        imageUrl: '/images/demos/food-banana-chips.jpg',
+        inStock: true,
+        category: 'Snacks'
+      },
+      {
+        id: 'demo-food-3',
+        name: 'Malabar Cardamom & Spice Pack',
+        description: 'Whole green Idukki cardamom, cinnamon bark, and freshly ground Kerala garam masala.',
+        price: 320,
+        unit: '250 gm',
+        imageUrl: '/images/demos/food-garam-masala.jpg',
+        inStock: true,
+        category: 'Spices'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-jumping-cliff',
+    slug: 'jumping-cliff',
+    name: 'Jumping Cliff',
+    tagline: 'Lightweight Slings, Totes & Crossbody Bags Designed for Everyday Movement',
+    description: 'Minimalist water-resistant totes, everyday slings, and travel crossbody bags with instant WhatsApp ordering.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    ownerAvatar: '/images/jumping-cliff/brand-logo.jpg',
+    templateId: 'modern-minimal',
+    logoUrl: '/images/jumping-cliff/brand-logo.jpg',
+    bannerUrl: '/images/jumping-cliff/hero-banner.jpg',
+    country: 'AE',
+    currency: 'AED',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'prod-jc-1',
+        name: 'Stride Tote Bag',
+        description: 'Premium lightweight Stride Tote Bag designed for everyday movement. Water-resistant, durable, and stylish.',
+        price: 179,
+        unit: '1 Unit',
+        imageUrl: '/images/jumping-cliff/stride-tote-bag-1.jpg',
+        inStock: true,
+        category: 'Totes'
+      },
+      {
+        id: 'prod-jc-2',
+        name: 'Chroma Carry Tote Bag',
+        description: 'Lightweight Chroma Carry Tote Bag with everyday compartments and durable weave.',
+        price: 169,
+        unit: '1 Unit',
+        imageUrl: '/images/jumping-cliff/chroma-carry-tote-bag-3.jpg',
+        inStock: true,
+        category: 'Totes'
+      },
+      {
+        id: 'prod-jc-3',
+        name: 'Bold Bloom Sling Bag',
+        description: 'Compact hands-free Bold Bloom Sling Bag crafted for daily errands and travel.',
+        price: 129,
+        unit: '1 Unit',
+        imageUrl: '/images/jumping-cliff/bold-bloom-sling-bag-7.jpg',
+        inStock: true,
+        category: 'Slings'
+      },
+      {
+        id: 'prod-jc-4',
+        name: 'Go Pop Sling Bag',
+        description: 'Playful compact sling bag with quick-access front pocket.',
+        price: 149,
+        unit: '1 Unit',
+        imageUrl: '/images/jumping-cliff/go-pop-sling-bag-17.png',
+        inStock: true,
+        category: 'Slings'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  },
+  {
+    id: 'store-flawless-organics',
+    slug: 'flawless-organics',
+    name: 'Flawless Organics',
+    tagline: 'Pure Botanical Skincare & Handcrafted Organic Beauty Elixirs',
+    description: 'Handcrafted cold-pressed botanical oils, whipped shea body butter, and natural skincare formulated for radiant, healthy skin.',
+    whatsappNumber: '918281096614',
+    ownerEmail: 'ckmuhammedsinan@gmail.com',
+    ownerName: 'Muhammed Sinan C.K.',
+    ownerAvatar: '/images/flawless-organics/brand-logo.jpg',
+    templateId: 'boutique-elegance',
+    logoUrl: '/images/flawless-organics/brand-logo.jpg',
+    bannerUrl: '/images/flawless-organics/hero-banner.jpg',
+    country: 'IN',
+    currency: 'INR',
+    locale: 'en',
+    deliverySettings: {
+      method: 'both',
+      feeMode: 'chat',
+      flatFee: 0,
+      freeAboveThreshold: 0,
+      paymentMethods: ['chat']
+    },
+    products: [
+      {
+        id: 'prod-flawless-1',
+        name: 'Organic Lash & Brow Growth Serum',
+        description: '100% organic cold-pressed infusion with Castor, Rosemary & Argan oils.',
+        price: 349,
+        unit: '10 ml',
+        imageUrl: '/images/flawless-organics/lash-brow-growth-serum.jpg',
+        inStock: true,
+        category: 'Lash & Brow'
+      },
+      {
+        id: 'prod-flawless-2',
+        name: 'Whipped Shea & Mango Body Butter',
+        description: 'Deeply hydrating whipped butter made with unrefined African shea & mango butter.',
+        price: 449,
+        unit: '150 gm',
+        imageUrl: '/images/flawless-organics/whipped-body-butter.jpg',
+        inStock: true,
+        category: 'Body Care'
+      },
+      {
+        id: 'prod-flawless-3',
+        name: 'Kumkumadi Radiance Face Oil',
+        description: 'Traditional Ayurvedic glow elixir with Kashmiri saffron and sandalwood.',
+        price: 599,
+        unit: '30 ml',
+        imageUrl: '/images/flawless-organics/kumkumadi-face-oil.jpg',
+        inStock: true,
+        category: 'Face Care'
+      },
+      {
+        id: 'prod-flawless-4',
+        name: 'Pure Damask Rose Water Mist',
+        description: 'Steam-distilled organic rose hydrosol for instant refreshing hydration.',
+        price: 279,
+        unit: '100 ml',
+        imageUrl: '/images/flawless-organics/rose-water-mist.jpg',
+        inStock: true,
+        category: 'Face Care'
+      }
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
   }
 ];
 

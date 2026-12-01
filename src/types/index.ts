@@ -1,6 +1,12 @@
 import type { SupportedLanguage } from '@/lib/i18n';
 
-export type TemplateId = 'kerala-heritage' | 'boutique-elegance' | 'bakery-fresh' | 'modern-minimal';
+export type TemplateId =
+  | 'kerala-heritage'
+  | 'boutique-elegance'
+  | 'bakery-fresh'
+  | 'modern-minimal'
+  | 'artisan-gallery'
+  | 'jewel-luxe';
 
 export interface Product {
   id: string;
@@ -87,6 +93,8 @@ export interface OnboardingDraft {
   locale: SupportedLanguage;
   whatsappNumber: string;
   name: string;
+  tagline?: string;
+  description?: string;
   country: string;
   currency: string;
   method: 'pickup' | 'delivery' | 'both';

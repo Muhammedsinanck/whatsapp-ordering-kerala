@@ -47,12 +47,12 @@ export async function POST(request: NextRequest) {
       const slug = availableStoreSlug(draft.name, draft.id, stores);
       const timestamp = new Date().toISOString();
       const store: Store = {
-        id: draft.id, slug, name: draft.name, tagline: '', description: '',
+        id: draft.id, slug, name: draft.name, tagline: draft.tagline || '', description: draft.description || '',
         whatsappNumber: phone, ownerEmail: user.email, ownerName: user.name, ownerAvatar: user.avatar,
-        templateId: 'modern-minimal', country: draft.country, currency: draft.currency, locale: draft.locale,
+        templateId: 'modern-minimal', country: draft.country || 'IN', currency: draft.currency || 'INR', locale: draft.locale,
         deliverySettings: {
-          method: draft.method, feeMode: draft.feeMode,
-          flatFee: draft.feeMode === 'flat' ? Number(draft.fee) : 0,
+          method: 'both', feeMode: 'chat',
+          flatFee: 0,
           freeAboveThreshold: 0, paymentMethods: ['chat']
         },
         products: draft.products, createdAt: timestamp, updatedAt: timestamp

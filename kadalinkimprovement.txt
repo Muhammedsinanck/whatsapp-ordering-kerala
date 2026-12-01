@@ -1,60 +1,25 @@
-remove admin button // this should be visible for ckmuhammedsinan@gmail.com and hashimck7@gmail.com only 
-remove kerala // this is not kerala specific 
-remove dashboard // dash board button is confusing , it should be something like see your stores 
+1. Phone number should be taken while store setting up 
+    1. Flow should be first google login if it is not login 
+    2. also if google login was clicked without store setup, then it should show front page 
+2. under Crafted Themes for Every  having so many widgets is confusing, so make it shorter section and simple
+3. during the onboarding flow , first it should ask google sign in then should ask for adding products , like product 1, product 2, product 3 etc 
+   , for each product adding page, show name , price, image upload in single question, rather than having in multiple 
+  once 3 procucts are uploaded, also atleast one product should be added and image is not mandatory, also once photo is uploaded, it should ask for please 
+  add remaining details to send your website to customer button blinking or whatever best appraoch
+   - then they will be able to add business whatsapp number, remove delivery or pick up option, because initially they will be contacting each other with buyer and 
+   decide, later if required we will add. Before adding product, 
 
-// also since this is mostly used by non techical people or who don't have knowledge in the system, first we should ask about the language they are using 
-// based on that they should be able to create one, currently have languages Malayalam, english, arabic, Hindi 
+   before adding product ask whicih country their business is based , and give default as india 
+   in the product adding section in price , give option to change the price, default give it as rupees.
 
-build for home enterprenuers // yea this should be the theme 
+   don't ask for delivery cost now , in code base you can just disable this part. it can be added later if required, first intention is to show them their website live such that they will have trust 
 
-Turn Your WhatsApp & Instagram Into An Instant Ordering Store , don't change for now 
+   in choose picture for product, give option for taking camera or  upload file follow the best industry standard 
 
+   preview & launch your store, current one should be revamped such that it will show direct buyer view and option to add more details, follow best industry standards
+   here 
 
-Explore 2 Live Kerala Demo Stores -> explore our demo stores // thisi should be explore our demo stores, and the phone number should be what they have given whatsapp number during sign up
-// during singup we should ask for whatsapp number of the business. 
+   make the see yoru stores , product catalago, settings , theme section much better based on the best industry standards 
 
-permanent reserved link for bio // here mention create permanent reserved link for their website 
-
-view kart better placement // redesign entire cart and checkout process based on the swiggy zomato , or any other well though setup 
-
-chat on whatsapp , whatsapp icon , right hand side 
-// chat on whatsapp should not be on the top of the store,it should be bottom at right bottom with whatsapp symbol, which is the best way 
-
-
-// also mobil ui version is not good , give that a better experience 
-// for example existing seller login, live demos, these 3 thigns come vertical , see if there is any better 
-
-
-
-----------
-
-For image generation - later// image generation feature can be implemented later. not required now 
-
-
-login for buyers // login for buyers we can implement later , not requred now 
-
------------------------
-
-whatsapp 
-
-make the whatsapp message very small with necessary details ,such that seller can understand, and for the buyers to get the feel have somethign like 
-my name , my phone if you have some better idea do that. 
-
-my name 
-my phone
---------
-
-change name of the store, should not be there. it should be there in some store settings or something, see others are doing  
-
------------
- 
-ai features // will think about this later 
--------------
-
-post order flow // will think about this later
-
----------------
-
-
-
+   //important: The initial customers will be people who don't have much tecnical knowledge consider that point also. 
 

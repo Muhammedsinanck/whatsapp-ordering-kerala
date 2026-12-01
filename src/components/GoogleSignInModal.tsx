@@ -7,9 +7,10 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSuccess?: (user: GoogleUser) => void;
+  nextPath?: string;
 }
 
-export default function GoogleSignInModal({ isOpen, onClose }: Props) {
+export default function GoogleSignInModal({ isOpen, onClose, nextPath = '/' }: Props) {
   if (!isOpen) return null;
 
   return (
@@ -23,7 +24,7 @@ export default function GoogleSignInModal({ isOpen, onClose }: Props) {
           Sign in securely with your Google account to manage your store catalog and view orders.
         </p>
         <Link
-          href="/api/auth/google"
+          href={`/api/auth/google?next=${encodeURIComponent(nextPath)}`}
           className="flex items-center justify-center gap-2.5 rounded-xl border-2 border-slate-200 hover:border-emerald-600 bg-white hover:bg-slate-50 p-3 text-center font-bold text-xs text-slate-800 shadow-xs hover:shadow-sm transition-all"
         >
           <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">

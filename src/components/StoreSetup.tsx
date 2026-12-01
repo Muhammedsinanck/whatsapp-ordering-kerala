@@ -1,39 +1,84 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowDownLeft, ArrowLeft, Camera, ImagePlus, Package, Plus } from 'lucide-react';
-import { setStoredUser } from '@/lib/auth';
-import { availableStoreSlug, formatPrice, normalizePhone } from '@/lib/commerce';
-import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber, getCallingCodeForCountry } from '@/lib/countries';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowLeft,
+  Camera,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  ImagePlus,
+  MessageCircle,
+  Package,
+  Pencil,
+  Plus,
+  Rocket,
+  Sparkles,
+  Trash2
+} from 'lucide-react';
+import { availableStoreSlug, normalizePhone } from '@/lib/commerce';
+import {
+  COUNTRIES,
+  getCallingCodeForCountry,
+  getCountryByCallingCode,
+  getCurrencyForCountry,
+  splitPhoneNumber
+} from '@/lib/countries';
 import { LANGUAGES, TRANSLATIONS, getClientLanguage, setClientLanguage, type SupportedLanguage } from '@/lib/i18n';
+import { uploadProductImage } from '@/lib/image-upload';
 import { SETUP_COPY } from '@/lib/setup-copy';
-import type { OnboardingDraft, OnboardingStep, Store } from '@/types';
+import StorefrontView from '@/components/StorefrontView';
+import type { CartItem, OnboardingDraft, OnboardingStep, Product, Store } from '@/types';
 
-const countries = Object.fromEntries(COUNTRIES.map(c => [c.code, c.currency]));
-const currencies = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('currency')
-  : [...new Set(Object.values(countries).filter(Boolean))].sort();
-const callingCodes = ['+91','+971','+966','+968','+974','+973','+965','+44','+1','+61','+49','+33',
-  '+65','+60','+62','+63','+27','+234','+254','+92','+880','+94'];
-const phoneLabels = {
-  en:['Country calling code','Enter full number'],
-  ml:['രാജ്യത്തിന്റെ ഫോൺ കോഡ്','മുഴുവൻ നമ്പർ നൽകുക'],
-  hi:['देश का डायलिंग कोड','पूरा नंबर डालें'],
-  ar:['مفتاح الدولة','أدخل الرقم كاملاً']
+const POPULAR_CURRENCIES = ['INR', 'AED', 'SAR', 'OMR', 'QAR', 'KWD', 'BHD', 'USD', 'GBP', 'EUR', 'SGD', 'MYR', 'AUD'];
+const ALL_CURRENCIES =
+  typeof Intl.supportedValuesOf === 'function'
+    ? Array.from(new Set([...POPULAR_CURRENCIES, ...Intl.supportedValuesOf('currency')]))
+    : POPULAR_CURRENCIES;
+
+const CURRENCY_LABELS: Record<string, string> = {
+  INR: '₹ INR (Rupees)',
+  AED: 'AED',
+  SAR: 'SAR',
+  OMR: 'OMR',
+  QAR: 'QAR',
+  KWD: 'KWD',
+  BHD: 'BHD',
+  USD: '$ USD',
+  GBP: '£ GBP',
+  EUR: '€ EUR',
+  SGD: 'S$ SGD',
+  MYR: 'RM MYR',
+  AUD: 'A$ AUD'
 };
-const groups: OnboardingStep[][] = [
-  ['language'], ['account'], ['phone'], ['name'], ['country','currency'],
-  ['fulfillment','fee','feeAmount'], ['products','productName','productPrice','productPhoto'], ['review']
-];
-const inputClass = 'min-h-12 w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-3 text-base focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700';
-const primary = 'inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-emerald-700 px-4 py-3 text-center font-semibold text-white hover:bg-emerald-800 disabled:opacity-55';
-const secondary = 'inline-flex min-h-12 items-center justify-center rounded-xl border border-slate-300 px-4 py-3 text-center font-semibold hover:bg-slate-50';
+
+const inputClass =
+  'min-h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base text-slate-900 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700';
+const primaryBtn =
+  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-center text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-55 transition-all cursor-pointer';
+const secondaryBtn =
+  'inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-55 transition-all cursor-pointer';
 
 function newDraft(locale: SupportedLanguage): OnboardingDraft {
   return {
-    id: 'store-' + crypto.randomUUID(), step:'language', locale, whatsappNumber:'', name:'',
-    country:'', currency:'', method:'both', feeMode:'chat', fee:'', products:[],
-    productName:'', productPrice:'', productPhoto:''
+    id: 'store-' + crypto.randomUUID(),
+    step: 'account',
+    locale,
+    whatsappNumber: '',
+    name: '',
+    tagline: '',
+    description: '',
+    country: 'IN',
+    currency: 'INR',
+    method: 'both',
+    feeMode: 'chat',
+    fee: '',
+    products: [],
+    productName: '',
+    productPrice: '',
+    productPhoto: ''
   };
 }
 
@@ -41,32 +86,43 @@ export default function StoreSetup() {
   const [draft, setDraft] = useState<OnboardingDraft | null>(null);
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [error, setError] = useState('');
   const [published, setPublished] = useState<Store | null>(null);
   const [copied, setCopied] = useState(false);
   const [callingCode, setCallingCode] = useState('+91');
   const [nationalPhone, setNationalPhone] = useState('');
   const [suggestedSlug, setSuggestedSlug] = useState('');
-  const [languageReturn, setLanguageReturn] = useState<OnboardingStep | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
+
+  // Preview Buyer View interactive state
+  const [previewCart, setPreviewCart] = useState<CartItem[]>([]);
+  const [isPreviewCartOpen, setIsPreviewCartOpen] = useState(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const locale = draft?.locale || 'en';
-  const copy = SETUP_COPY[locale];
-  const t = TRANSLATIONS[locale];
+  const copy = SETUP_COPY[locale] || SETUP_COPY.en;
+  const t = TRANSLATIONS[locale] || TRANSLATIONS.en;
 
   useEffect(() => {
     let active = true;
-    async function loadDraft() {
-      const fresh = newDraft(getClientLanguage());
+    async function loadSetup() {
+      const clientLang = getClientLanguage();
+      const fresh = newDraft(clientLang);
       try {
-        const response = await fetch('/api/onboarding', { cache:'no-store' });
+        const response = await fetch('/api/onboarding', { cache: 'no-store' });
         if (!active) return;
-        if (response.status === 401) { setDraft(fresh); return; }
+        if (response.status === 401) {
+          setDraft({ ...fresh, step: 'account' });
+          return;
+        }
         if (!response.ok) throw new Error('Could not load setup');
         const result = await response.json();
         if (!active) return;
+
         setSignedIn(true);
         const bizWhatsapp = result.businessWhatsapp ? '+' + result.businessWhatsapp : '';
+
         if (bizWhatsapp) {
           const split = splitPhoneNumber(bizWhatsapp);
           setCallingCode(split.callingCode);
@@ -75,43 +131,65 @@ export default function StoreSetup() {
           setCallingCode('+91');
           setNationalPhone('');
         }
+
         setDraft({
           ...fresh,
           id: 'store-' + crypto.randomUUID(),
-          step: localStorage.getItem('kadalink_lang') ? 'phone' : 'language',
+          step: 'country',
+          country: 'IN',
+          currency: 'INR',
           whatsappNumber: bizWhatsapp
         });
       } catch {
-        if (active) { setDraft(fresh); setError(SETUP_COPY[fresh.locale].error); }
+        if (active) {
+          setDraft({ ...fresh, step: 'account' });
+          setError(SETUP_COPY[fresh.locale].error);
+        }
       }
     }
-    void loadDraft();
-    return () => { active=false; };
+    void loadSetup();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => { heading.current?.focus({ preventScroll:true }); }, [draft?.step, published]);
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, [draft?.step, published]);
 
-  async function persist(next: OnboardingDraft) {
-    const response = await fetch('/api/onboarding', {
-      method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(next)
-    });
-    if (!response.ok) throw new Error('Could not save setup');
-    const { suggestedSlug } = await response.json();
-    setSuggestedSlug(suggestedSlug || '');
-    setSaved(true);
+  function switchLanguage(nextLocale: SupportedLanguage) {
+    setClientLanguage(nextLocale);
+    setDraft((prev) => (prev ? { ...prev, locale: nextLocale } : prev));
   }
 
-  async function go(step: OnboardingStep, changes: Partial<OnboardingDraft> = {}, authenticated = signedIn) {
+  async function persist(next: OnboardingDraft) {
+    if (!signedIn) return;
+    const response = await fetch('/api/onboarding', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next)
+    });
+    if (!response.ok) throw new Error('Could not save setup');
+    const json = await response.json();
+    if (json?.suggestedSlug) setSuggestedSlug(json.suggestedSlug);
+  }
+
+  async function go(step: OnboardingStep, changes: Partial<OnboardingDraft> = {}) {
     if (!draft || busy) return;
     setError('');
-    const next = { ...draft, ...changes, step };
-    if (step==='phone' && next.whatsappNumber && !next.whatsappNumber.startsWith('+')) {
-      next.whatsappNumber='+'+next.whatsappNumber;
-    }
-    if (!authenticated) {
+    const next: OnboardingDraft = {
+      ...draft,
+      ...changes,
+      step,
+      method: 'both',
+      feeMode: 'chat'
+    };
+
+    if (!signedIn) {
       setDraft(next);
       return;
     }
+
     setBusy(true);
     try {
       await persist(next);
@@ -124,421 +202,931 @@ export default function StoreSetup() {
   }
 
   function patch(changes: Partial<OnboardingDraft>) {
-    setDraft(previous => previous && ({ ...previous, ...changes }));
-    setSaved(false);
+    setDraft((previous) => (previous ? { ...previous, ...changes } : previous));
   }
 
-  async function upload(file?: File) {
-    if (!file || !draft || busy) return;
-    const data = new FormData();
-    data.set('file',file);
-    setBusy(true);
+  async function handlePhotoUpload(file?: File) {
+    if (!file || !draft || uploadingPhoto) return;
+    setUploadingPhoto(true);
     setError('');
     try {
-      const res = await fetch('/api/upload', { method:'POST', body:data });
-      if (!res.ok) throw new Error('Picture upload failed');
-      const { url } = await res.json();
-      const next = { ...draft, productPhoto:url };
-      await persist(next);
+      const url = await uploadProductImage(file);
+      const next = { ...draft, productPhoto: url };
       setDraft(next);
-    } catch { setError(copy.photoError); } finally { setBusy(false); }
+      if (signedIn) {
+        await persist(next);
+      }
+    } catch {
+      setError(copy.photoError);
+    } finally {
+      setUploadingPhoto(false);
+    }
   }
 
-  async function publish() {
-    if (!draft || busy || !draft.products.length) return;
-    setBusy(true);
-    setError('');
-    try {
-      await persist(draft);
-      const res = await fetch('/api/stores', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ draftId:draft.id })
-      });
-      if (!res.ok) throw new Error('Could not publish');
-      setPublished(await res.json());
-    } catch { setError(copy.error); } finally { setBusy(false); }
-  }
-
-  if (!draft) return <main className="mx-auto max-w-md p-8" role="status">{copy.starting}</main>;
-
-  const button = (text: string, action: () => void, style = primary) => (
-    <button type="button" disabled={busy} onClick={action} className={style}>{text}</button>
-  );
-  const form = (fields: ReactNode, action: () => void, label = t.next) => (
-    <form className="grid gap-4" onSubmit={(event: FormEvent) => { event.preventDefault(); action(); }}>
-      {fields}<button type="submit" disabled={busy} className={primary}>{busy ? t.saving : label}</button>
-    </form>
-  );
-  const field = (label: string, value: string, onChange: (value:string) => void, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="grid min-w-0 gap-1.5 text-sm font-semibold">{label}
-      <input {...props} value={value} onChange={event=>onChange(event.target.value)} className={inputClass}/>
-    </label>
-  );
-  const choice = (label: string, action: () => void) => button(label,action,secondary+' w-full justify-start');
-  const productProgress = <p className="text-sm text-emerald-800">{copy.product} <bdi>{Math.min(3,draft.products.length+1)} / 3</bdi></p>;
-  const regions = new Intl.DisplayNames([locale], { type:'region' });
-  const money = (price: number) => formatPrice(price,{ locale, currency:draft.currency });
-  const products = draft.products.map(product=>(
-    <li key={product.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-200 p-3">
-      {product.imageUrl ? <img src={product.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover"/> :
-        <Package aria-hidden="true" className="h-8 w-8 shrink-0 text-emerald-700"/>}
-      <div className="min-w-0 break-words"><p className="font-semibold">{product.name}</p><bdi className="text-sm text-slate-600">{money(product.price)}</bdi></div>
-    </li>
-  ));
-  const addProduct = () => void go('productName');
-  function saveProduct(photo: string) {
-    const price = Number(draft!.productPrice);
-    if (!draft!.productName.trim() || !Number.isFinite(price) || price <= 0) {
+  function validateCurrentProduct(): Product | null {
+    if (!draft) return null;
+    const cleanName = draft.productName.trim();
+    const numericPrice = Number(draft.productPrice);
+    if (!cleanName || !Number.isFinite(numericPrice) || numericPrice <= 0) {
       setError(copy.invalid);
+      return null;
+    }
+    return {
+      id: 'prod-' + crypto.randomUUID().slice(0, 8),
+      name: cleanName,
+      price: numericPrice,
+      imageUrl: draft.productPhoto || '',
+      inStock: true,
+      description: '',
+      unit: ''
+    };
+  }
+
+  async function handleSaveProductAndNext(goToPreviewDirectly = false) {
+    if (!draft || busy) return;
+    const product = validateCurrentProduct();
+    if (!product) return;
+
+    const updatedProducts = [...draft.products, product];
+    const shouldPreview = goToPreviewDirectly || updatedProducts.length >= 3;
+    if (shouldPreview) {
+      setPreviewCart((prev) => (prev.length > 0 ? prev : [{ product: updatedProducts[0], quantity: 1 }]));
+    }
+    await go(shouldPreview ? 'review' : 'products', {
+      products: updatedProducts,
+      productName: '',
+      productPrice: '',
+      productPhoto: ''
+    });
+  }
+
+  async function handleRemoveProduct(productId: string) {
+    if (!draft || busy) return;
+    const updatedProducts = draft.products.filter((p) => p.id !== productId);
+    const nextStep: OnboardingStep = updatedProducts.length === 0 && draft.step === 'review' ? 'products' : draft.step;
+    await go(nextStep, { products: updatedProducts });
+  }
+
+  async function handlePublishStore(e?: FormEvent) {
+    if (e) e.preventDefault();
+    if (!draft || busy || !draft.products.length) return;
+
+    const digits = nationalPhone.replace(/[^0-9]/g, '');
+    const fullPhone = digits ? normalizePhone((callingCode || '+91') + digits) : '';
+    if (!fullPhone || digits.length < 5) {
+      setError(copy.invalidPhone);
       return;
     }
-    const product = { id:crypto.randomUUID(), name:draft!.productName.trim(), price, imageUrl:photo, inStock:true, description:'', unit:'' };
-    void go('products', { products:[...draft!.products,product], productName:'', productPrice:'', productPhoto:'' });
+    if (!draft.name.trim()) {
+      setError(copy.invalidName);
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    try {
+      const finalDraft: OnboardingDraft = {
+        ...draft,
+        whatsappNumber: fullPhone,
+        country: draft.country || 'IN',
+        currency: draft.currency || 'INR',
+        method: 'both',
+        feeMode: 'chat'
+      };
+      await persist(finalDraft);
+      const res = await fetch('/api/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ draftId: finalDraft.id })
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody?.error || 'Could not publish');
+      }
+      const created = (await res.json()) as Store;
+      setPublished(created);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : copy.error);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  let title = '';
-  let body: ReactNode;
-  let back: OnboardingStep | undefined;
-  switch (draft.step) {
-    case 'language':
-      title = TRANSLATIONS.en.stepLangTitle;
-      body = LANGUAGES.map(language=>(
-        <button key={language.code} lang={language.code} disabled={busy} className={secondary+' w-full justify-start'}
-          onClick={()=>{
-            setClientLanguage(language.code);
-            void go(languageReturn || (signedIn?'phone':'account'),{locale:language.code});
-            setLanguageReturn(null);
-          }}>
-          {language.nativeName}
-        </button>
-      ));
-      break;
-    case 'account':
-    case 'email':
-    case 'password': {
-      title = copy.account;
-      back = 'language';
-      body = (
-        <div className="grid gap-4">
-          <p className="text-sm text-slate-600 leading-relaxed">
-            {locale === 'ml'
-              ? 'നിങ്ങളുടെ സ്റ്റോർ സുരക്ഷിതമായി സജ്ജീകരിക്കാൻ Google അക്കൗണ്ട് ഉപയോഗിച്ച് തുടരുക.'
-              : locale === 'hi'
-              ? 'अपना स्टोर सुरक्षित रूप से सेटअप करने के लिए Google से जारी रखें।'
-              : locale === 'ar'
-              ? 'تابع باستخدام حساب Google لإعداد متجرك بأمان.'
-              : 'Sign in with your Google account to create and securely manage your WhatsApp store.'}
-          </p>
-          <a
-            className="flex items-center justify-center gap-3 min-h-12 w-full rounded-xl bg-white border-2 border-slate-200 hover:border-emerald-600 px-4 py-3 text-center font-bold text-slate-800 shadow-xs hover:shadow-md hover:bg-slate-50 transition-all cursor-pointer"
-            href="/api/auth/google"
-          >
-            <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-              <path
-                fill="#4285F4"
-                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-              />
-            </svg>
-            <span>{copy.google || 'Continue with Google'}</span>
-          </a>
-          <p className="text-center text-xs text-slate-400">
-            🔒 Fast 1-click verification. No email or password needed.
-          </p>
-          <Link href="/login" className="justify-self-center p-2 text-sm font-semibold text-emerald-800 underline">
-            {t.sellerLogin}
-          </Link>
-        </div>
-      );
-      break;
-    }
-    case 'phone': {
-      title = t.stepPhoneTitle;
-      const currentCode = callingCode || '+91';
+  const previewStore: Store | null = useMemo(() => {
+    if (!draft) return null;
+    return {
+      id: draft.id,
+      slug: suggestedSlug || availableStoreSlug(draft.name || 'my-store', draft.id, []),
+      name: draft.name || 'Your Store',
+      tagline: draft.tagline || '',
+      description: draft.description || '',
+      whatsappNumber: normalizePhone((callingCode || '+91') + nationalPhone) || draft.whatsappNumber || '',
+      ownerEmail: '',
+      ownerName: '',
+      templateId: 'modern-minimal',
+      currency: draft.currency || 'INR',
+      locale: draft.locale || 'en',
+      country: draft.country || 'IN',
+      deliverySettings: {
+        method: 'both',
+        feeMode: 'chat',
+        flatFee: 0,
+        freeAboveThreshold: 0,
+        paymentMethods: ['chat']
+      },
+      products: draft.products,
+      createdAt: '',
+      updatedAt: ''
+    };
+  }, [draft, suggestedSlug, callingCode, nationalPhone]);
 
-      body = (
-        <>
-          <p className="text-slate-600">{t.stepPhoneSubtitle}</p>
-          {form(
-            <div className="grid min-w-0 gap-2">
-              <label className="text-sm font-semibold">{copy.number}</label>
-              <div className="flex gap-2">
+  if (!draft) {
+    return (
+      <main className="mx-auto max-w-md p-8 text-center text-sm font-semibold text-slate-600" role="status">
+        {copy.starting}
+      </main>
+    );
+  }
+
+  const regions = new Intl.DisplayNames([locale], { type: 'region' });
+  const selectedCurrency = draft.currency || getCurrencyForCountry(draft.country || 'IN') || 'INR';
+  const currencySymbol = COUNTRIES.find((c) => c.currency === selectedCurrency)?.symbol || selectedCurrency;
+  const activeStepNumber =
+    draft.step === 'account' ? 1 : draft.step === 'country' || draft.step === 'name' ? 2 : draft.step === 'review' ? 4 : 3;
+
+  // Live Success Celebration Screen
+  if (published) {
+    const path = '/store/' + published.slug;
+    const liveUrl = typeof window !== 'undefined' ? window.location.origin + path : path;
+    const shareMessage = encodeURIComponent(
+      `Check out ${published.name} online! Browse items & order directly on WhatsApp: ${liveUrl}`
+    );
+
+    return (
+      <main lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
+            <Link href="/" className="flex items-center gap-2 font-extrabold text-slate-900">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 text-white font-black">K</span>
+              KadaLink
+            </Link>
+            <Link href="/dashboard" className="text-sm font-bold text-emerald-800 hover:underline">
+              {t.seeYourStores}
+            </Link>
+          </div>
+        </header>
+
+        <section className="mx-auto max-w-lg p-4 sm:py-12">
+          <div className="grid gap-5 rounded-3xl border border-emerald-200 bg-white p-6 sm:p-8 shadow-lg">
+            <div className="flex items-center gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-7 w-7" />
+              </div>
+              <div>
+                <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-black text-slate-900">
+                  {copy.live}
+                </h1>
+                <p className="text-xs text-slate-600 mt-0.5">{copy.liveSub}</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">{copy.address}</span>
+              <bdi dir="ltr" className="block break-all font-mono text-sm font-bold text-slate-900">
+                {liveUrl}
+              </bdi>
+            </div>
+
+            <div className="grid gap-2.5">
+              <a
+                href={`https://wa.me/?text=${shareMessage}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] hover:bg-[#1fb958] px-4 py-3 text-sm font-extrabold text-white shadow-md transition-all"
+              >
+                <MessageCircle className="h-5 w-5" />
+                <span>{copy.shareWhatsapp}</span>
+              </a>
+
+              <button
+                type="button"
+                className={primaryBtn}
+                onClick={() => {
+                  navigator.clipboard
+                    .writeText(liveUrl)
+                    .then(() => setCopied(true), () => setError(copy.error));
+                }}
+              >
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                <span>{copied ? copy.copied : copy.copy}</span>
+              </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <Link className={secondaryBtn} href={path}>
+                  <ExternalLink className="h-4 w-4" />
+                  <span>{copy.open}</span>
+                </Link>
+                <Link className={secondaryBtn} href={path + '?test=1'}>
+                  <span>{copy.test}</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="border-t border-slate-100 pt-3 text-center">
+              <Link className="text-sm font-bold text-emerald-800 hover:underline" href="/dashboard">
+                {t.seeYourStores} →
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
+  // Review step gets a wider container so Buyer Preview feels authentic
+  const isReviewStep = draft.step === 'review';
+
+  // Helper flags for photo-uploaded nudge inside Product Card
+  const hasPhotoUploaded = Boolean(draft.productPhoto);
+  const currentPriceValid = Number.isFinite(Number(draft.productPrice)) && Number(draft.productPrice) > 0;
+  const currentNameValid = Boolean(draft.productName.trim());
+  const needsRemainingDetailsNudge = hasPhotoUploaded && (!currentNameValid || !currentPriceValid);
+  const readyToHighlightAction = hasPhotoUploaded && currentNameValid && currentPriceValid;
+
+  return (
+    <main lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 pb-12">
+      {/* Compact Header with Native Language Switcher */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+          <Link href="/" className="flex items-center gap-2 font-extrabold text-slate-900">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 text-white font-black">K</span>
+            <span>KadaLink</span>
+          </Link>
+
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              {LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  lang={l.code}
+                  onClick={() => switchLanguage(l.code)}
+                  className={`rounded-lg px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
+                    locale === l.code
+                      ? 'bg-emerald-700 text-white shadow-2xs'
+                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  {l.nativeName}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section className={`mx-auto px-4 pt-5 sm:pt-8 ${isReviewStep ? 'max-w-4xl' : 'max-w-xl'}`}>
+        <div className="grid min-w-0 gap-5 rounded-3xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm">
+          {/* Top Bar: Back + Clean Step Indicator */}
+          <div className="flex items-center justify-between gap-3">
+            {draft.step === 'products' ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void go('country')}
+                className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-emerald-800 hover:text-emerald-950 cursor-pointer"
+              >
+                <ArrowLeft className={`h-4 w-4 ${locale === 'ar' ? 'rotate-180' : ''}`} />
+                <span>{t.back}</span>
+              </button>
+            ) : draft.step === 'review' ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void go('products')}
+                className="inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-emerald-800 hover:text-emerald-950 cursor-pointer"
+              >
+                <ArrowLeft className={`h-4 w-4 ${locale === 'ar' ? 'rotate-180' : ''}`} />
+                <span>{t.back}</span>
+              </button>
+            ) : (
+              <span />
+            )}
+
+            <div className="flex items-center gap-1.5" aria-label={`Step ${activeStepNumber} of 4`}>
+              {[1, 2, 3, 4].map((num) => (
+                <span
+                  key={num}
+                  className={`h-2 rounded-full transition-all ${
+                    num === activeStepNumber
+                      ? 'w-7 bg-emerald-700'
+                      : num < activeStepNumber
+                      ? 'w-3 bg-emerald-400'
+                      : 'w-3 bg-slate-200'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* STEP 1: GOOGLE SIGN IN (IF NOT LOGGED IN) */}
+          {(draft.step === 'account' || !signedIn) && (
+            <div className="grid gap-4">
+              <div className="space-y-1.5">
+                <h1 ref={headingRef} tabIndex={-1} className="text-2xl sm:text-3xl font-black text-slate-900">
+                  {copy.account}
+                </h1>
+                <p className="text-sm text-slate-600 leading-relaxed">{copy.accountHelp}</p>
+              </div>
+
+              <a
+                className="flex items-center justify-center gap-3 min-h-13 w-full rounded-2xl bg-white border-2 border-slate-300 hover:border-emerald-600 px-4 py-3.5 text-center font-extrabold text-slate-900 shadow-sm hover:shadow-md hover:bg-slate-50 transition-all cursor-pointer"
+                href="/api/auth/google?next=/onboarding"
+              >
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#4285F4"
+                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                  />
+                </svg>
+                <span>{copy.google}</span>
+              </a>
+
+              <div className="pt-1 text-center">
+                <Link href="/login" className="text-xs font-bold text-emerald-800 hover:underline">
+                  {t.sellerLogin}
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 2: COUNTRY (DEFAULT INDIA) & STORE NAME BEFORE ADDING PRODUCTS */}
+          {signedIn && (draft.step === 'country' || draft.step === 'name') && (
+            <form
+              className="grid gap-5"
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                if (!draft.name.trim()) {
+                  setError(copy.invalidName);
+                  return;
+                }
+                const country = draft.country || 'IN';
+                const currency = draft.currency || getCurrencyForCountry(country);
+                const code = getCallingCodeForCountry(country);
+                if (!nationalPhone) setCallingCode(code);
+                void go('products', {
+                  name: draft.name.trim(),
+                  country,
+                  currency
+                });
+              }}
+            >
+              <h1 ref={headingRef} tabIndex={-1} className="text-2xl sm:text-3xl font-black text-slate-900">
+                {copy.country}
+              </h1>
+
+              <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                <span>{copy.countryLabel}</span>
                 <select
-                  aria-label="Country calling code"
-                  className="min-h-12 w-36 sm:w-44 shrink-0 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-3 text-xs sm:text-sm font-semibold focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
-                  dir="ltr"
-                  value={currentCode}
-                  onChange={(event) => {
-                    const code = event.target.value;
-                    setCallingCode(code);
-                    const matched = getCountryByCallingCode(code);
-                    if (matched) {
-                      patch({
-                        country: matched.code,
-                        currency: matched.currency
-                      });
-                    }
+                  className={inputClass}
+                  value={draft.country || 'IN'}
+                  onChange={(e) => {
+                    const nextCountry = e.target.value || 'IN';
+                    const nextCurrency = getCurrencyForCountry(nextCountry);
+                    const nextCode = getCallingCodeForCountry(nextCountry);
+                    if (!nationalPhone) setCallingCode(nextCode);
+                    patch({ country: nextCountry, currency: nextCurrency });
                   }}
                 >
                   {COUNTRIES.map((c) => (
-                    <option key={c.code} value={c.callingCode}>
-                      {c.flag} {c.callingCode} ({c.name})
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {regions.of(c.code) || c.name} ({c.symbol} {c.currency})
                     </option>
                   ))}
                 </select>
+              </label>
+
+              <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                <span>{copy.storeNameLabel}</span>
                 <input
-                  type="tel"
-                  autoComplete="tel"
-                  dir="ltr"
+                  type="text"
                   required
-                  maxLength={15}
-                  placeholder="9876543210"
-                  value={nationalPhone}
-                  onChange={(event) => {
-                    const digits = event.target.value.replace(/[^0-9]/g, '');
-                    setNationalPhone(digits);
-                    patch({ whatsappNumber: currentCode + digits });
+                  maxLength={100}
+                  placeholder={copy.storeNamePlaceholder}
+                  value={draft.name}
+                  onChange={(e) => patch({ name: e.target.value })}
+                  className={inputClass}
+                />
+                {draft.name.trim() && (
+                  <span className="text-xs font-medium text-emerald-800" dir="ltr">
+                    🔗 /store/{availableStoreSlug(draft.name, draft.id, [])}
+                  </span>
+                )}
+              </label>
+
+              <button type="submit" disabled={busy} className={primaryBtn}>
+                {busy ? t.saving : `${t.next} →`}
+              </button>
+            </form>
+          )}
+
+          {/* STEP 3: SINGLE-SCREEN PRODUCT ENTRY (PHOTO + NAME + PRICE) FOR PRODUCT 1, 2, 3 */}
+          {signedIn &&
+            (draft.step === 'products' ||
+              draft.step === 'productName' ||
+              draft.step === 'productPrice' ||
+              draft.step === 'productPhoto') && (
+              <div className="grid gap-5">
+                <div className="space-y-1">
+                  <h1 ref={headingRef} tabIndex={-1} className="text-2xl sm:text-3xl font-black text-slate-900">
+                    {copy.products}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-600">{copy.productIntro}</p>
+                </div>
+
+                {/* Product 1 / 2 / 3 Visual Tracker */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[0, 1, 2].map((idx) => {
+                    const added = draft.products[idx];
+                    const isCurrent = idx === draft.products.length;
+                    return (
+                      <div
+                        key={idx}
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs font-bold ${
+                          added
+                            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                            : isCurrent
+                            ? 'border-emerald-600 bg-white text-slate-900 ring-2 ring-emerald-600/20'
+                            : 'border-slate-200 bg-slate-50 text-slate-400'
+                        }`}
+                      >
+                        {added ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" /> : null}
+                        <span>
+                          {copy.product} {idx + 1}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Previously Added Items Compact Strip */}
+                {draft.products.length > 0 && (
+                  <ul className="grid gap-2">
+                    {draft.products.map((prod, idx) => (
+                      <li
+                        key={prod.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          {prod.imageUrl ? (
+                            <img src={prod.imageUrl} alt={prod.name} className="h-11 w-11 rounded-lg object-cover shrink-0" />
+                          ) : (
+                            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 shrink-0">
+                              <Package className="h-5 w-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-bold text-slate-900">
+                              {idx + 1}. {prod.name}
+                            </p>
+                            <p className="text-xs font-semibold text-emerald-800">
+                              {currencySymbol} {prod.price}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveProduct(prod.id)}
+                          aria-label={`Remove ${prod.name}`}
+                          className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-white transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {/* Unified Single-Card Form: Photo + Name + Price */}
+                <form
+                  className="grid gap-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4"
+                  onSubmit={(e: FormEvent) => {
+                    e.preventDefault();
+                    void handleSaveProductAndNext(false);
                   }}
-                  className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-slate-300 px-3.5 py-3 text-base font-mono focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
+                      {copy.product} {Math.min(draft.products.length + 1, 10)}
+                    </span>
+                    {draft.products.length >= 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewCart((prev) => (prev.length > 0 ? prev : [{ product: draft.products[0], quantity: 1 }]));
+                          void go('review');
+                        }}
+                        className="text-xs font-extrabold text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        {copy.previewNow} →
+                      </button>
+                    )}
+                  </div>
+
+                  {/* 1. Image Upload First (Optional, Camera + File) */}
+                  <div className="space-y-2">
+                    <label className="block text-sm font-bold text-slate-800">{copy.productPhotoLabel}</label>
+                    {draft.productPhoto ? (
+                      <div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-white p-2 flex items-center gap-3">
+                        <img
+                          src={draft.productPhoto}
+                          alt="Product preview"
+                          className="h-20 w-20 rounded-xl object-cover shrink-0 border border-slate-200"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                            <Check className="h-3 w-3" /> Photo Added
+                          </span>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => patch({ productPhoto: '' })}
+                              className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                            >
+                              {copy.removePhoto}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <label
+                          className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border-2 border-emerald-600/40 bg-emerald-50 px-3 py-2.5 text-xs sm:text-sm font-bold text-emerald-900 hover:bg-emerald-100 cursor-pointer transition-colors ${
+                            uploadingPhoto ? 'opacity-50 pointer-events-none' : ''
+                          }`}
+                        >
+                          <Camera className="h-4 w-4 text-emerald-700 shrink-0" />
+                          <span>{uploadingPhoto ? copy.uploadingPhoto : copy.takePhoto}</span>
+                          <input
+                            className="sr-only"
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            disabled={uploadingPhoto || busy}
+                            onChange={(event) => {
+                              void handlePhotoUpload(event.currentTarget.files?.[0]);
+                              event.currentTarget.value = '';
+                            }}
+                          />
+                        </label>
+
+                        <label
+                          className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer transition-colors ${
+                            uploadingPhoto ? 'opacity-50 pointer-events-none' : ''
+                          }`}
+                        >
+                          <ImagePlus className="h-4 w-4 text-slate-600 shrink-0" />
+                          <span>{uploadingPhoto ? copy.uploadingPhoto : copy.chooseGallery}</span>
+                          <input
+                            className="sr-only"
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingPhoto || busy}
+                            onChange={(event) => {
+                              void handlePhotoUpload(event.currentTarget.files?.[0]);
+                              event.currentTarget.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-slate-500">{copy.photoHelp}</p>
+                  </div>
+
+                  {/* Gentle Highlight Cue Once Photo Is Uploaded */}
+                  {needsRemainingDetailsNudge && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-bold text-amber-950 animate-pulse"
+                    >
+                      <Sparkles className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>{copy.remainingDetailsNudge}</span>
+                    </div>
+                  )}
+
+                  {/* 2. Product Name */}
+                  <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                    <span>{copy.productNameLabel} *</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={100}
+                      placeholder={copy.productNamePlaceholder}
+                      value={draft.productName}
+                      onChange={(e) => patch({ productName: e.target.value })}
+                      className={`${inputClass} ${
+                        hasPhotoUploaded && !currentNameValid ? 'border-amber-400 ring-2 ring-amber-400/30' : ''
+                      }`}
+                    />
+                  </label>
+
+                  {/* 3. Price + Editable Currency (Default ₹ INR) */}
+                  <div className="grid gap-1.5">
+                    <label className="text-sm font-bold text-slate-800">{copy.productPriceLabel} *</label>
+                    <div className="flex gap-2">
+                      <select
+                        aria-label={copy.changeCurrency}
+                        value={selectedCurrency}
+                        onChange={(e) => patch({ currency: e.target.value })}
+                        className="min-h-12 w-32 sm:w-36 shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs sm:text-sm font-bold text-slate-800 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                      >
+                        {ALL_CURRENCIES.map((cur) => (
+                          <option key={cur} value={cur}>
+                            {CURRENCY_LABELS[cur] || cur}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        min="0.01"
+                        max={100000000}
+                        required
+                        placeholder="250"
+                        value={draft.productPrice}
+                        onChange={(e) => patch({ productPrice: e.target.value })}
+                        className={`${inputClass} flex-1 font-bold ${
+                          hasPhotoUploaded && !currentPriceValid ? 'border-amber-400 ring-2 ring-amber-400/30' : ''
+                        }`}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Primary Action Button */}
+                  <div className="grid gap-2 pt-1">
+                    {draft.products.length >= 2 ? (
+                      <button
+                        type="submit"
+                        disabled={busy || uploadingPhoto}
+                        className={`${primaryBtn} ${
+                          readyToHighlightAction ? 'ring-4 ring-emerald-500/30 shadow-lg' : ''
+                        }`}
+                      >
+                        <Rocket className="h-4 w-4" />
+                        <span>{busy ? t.saving : copy.saveAndPreview}</span>
+                      </button>
+                    ) : (
+                      <>
+                        <button
+                          type="submit"
+                          disabled={busy || uploadingPhoto}
+                          className={`${primaryBtn} ${
+                            readyToHighlightAction ? 'ring-4 ring-emerald-500/30 shadow-lg' : ''
+                          }`}
+                        >
+                          <Plus className="h-4 w-4" />
+                          <span>{busy ? t.saving : copy.saveAndNext}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busy || uploadingPhoto}
+                          onClick={() => void handleSaveProductAndNext(true)}
+                          className={secondaryBtn}
+                        >
+                          <span>{copy.saveAndPreview} →</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </form>
+
+                {/* Direct Jump to Preview when >= 1 item saved */}
+                {draft.products.length >= 1 && (
+                  <button
+                    type="button"
+                    disabled={busy || uploadingPhoto}
+                    onClick={() => {
+                      setPreviewCart((prev) => (prev.length > 0 ? prev : [{ product: draft.products[0], quantity: 1 }]));
+                      void go('review');
+                    }}
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-3 text-sm font-extrabold text-white shadow-md transition-all cursor-pointer"
+                  >
+                    <span>
+                      {copy.previewNow} ({draft.products.length}) →
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+          {/* STEP 4: DIRECT BUYER VIEW PREVIEW & WHATSAPP LAUNCH */}
+          {signedIn && draft.step === 'review' && previewStore && (
+            <div className="grid gap-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 ref={headingRef} tabIndex={-1} className="text-2xl sm:text-3xl font-black text-slate-900">
+                    {copy.previewTitle}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">{copy.previewSub}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowMoreDetails(!showMoreDetails)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 shadow-2xs shrink-0 cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>{showMoreDetails ? copy.hideMoreDetails : copy.addMoreDetails}</span>
+                </button>
+              </div>
+
+              {/* Optional Quick Editor ("Add More Details") */}
+              {showMoreDetails && (
+                <div className="grid gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1 text-xs font-bold text-slate-800">
+                      <span>{copy.name}</span>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={draft.name}
+                        onChange={(e) => patch({ name: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold"
+                      />
+                    </label>
+                    <label className="grid gap-1 text-xs font-bold text-slate-800">
+                      <span>{copy.taglineLabel}</span>
+                      <input
+                        type="text"
+                        maxLength={140}
+                        placeholder={copy.taglinePlaceholder}
+                        value={draft.tagline || ''}
+                        onChange={(e) => patch({ tagline: e.target.value })}
+                        className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="grid gap-1 text-xs font-bold text-slate-800">
+                    <span>{copy.descriptionLabel}</span>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      placeholder={copy.descriptionPlaceholder}
+                      value={draft.description || ''}
+                      onChange={(e) => patch({ description: e.target.value })}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-xs font-semibold text-slate-600">
+                      {draft.products.length} {copy.product.toLowerCase()}
+                      {draft.products.length > 1 ? 's' : ''} added
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void go('products')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-emerald-600 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add / Edit Products</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* DIRECT BUYER VIEW */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1 text-xs text-slate-500">
+                  <span className="font-mono font-semibold text-emerald-800" dir="ltr">
+                    kadalink.vercel.app/store/{previewStore.slug}
+                  </span>
+                  <span className="font-semibold">{copy.reserved}</span>
+                </div>
+
+                <StorefrontView
+                  store={previewStore}
+                  locale={locale}
+                  onLocaleChange={switchLanguage}
+                  cart={previewCart}
+                  onAddToCart={(product) => {
+                    setPreviewCart((prev) => {
+                      const existing = prev.find((item) => item.product.id === product.id);
+                      return existing
+                        ? prev.map((item) =>
+                            item.product.id === product.id ? { ...item, quantity: Math.min(99, item.quantity + 1) } : item
+                          )
+                        : [...prev, { product, quantity: 1 }];
+                    });
+                  }}
+                  onUpdateQuantity={(productId, qty) => {
+                    setPreviewCart((prev) =>
+                      qty <= 0
+                        ? prev.filter((item) => item.product.id !== productId)
+                        : prev.map((item) => (item.product.id === productId ? { ...item, quantity: qty } : item))
+                    );
+                  }}
+                  onOpenCart={() => setIsPreviewCartOpen(true)}
+                  isCartOpen={isPreviewCartOpen}
+                  onCloseCart={() => setIsPreviewCartOpen(false)}
+                  previewMode
                 />
               </div>
-              <p className="text-xs text-slate-500">
-                {currentCode === '+971'
-                  ? '🇦🇪 UAE WhatsApp number. Store currency automatically presets to AED.'
-                  : currentCode === '+91'
-                  ? '🇮🇳 India WhatsApp number. Store currency automatically presets to INR.'
-                  : currentCode === '+966'
-                  ? '🇸🇦 Saudi WhatsApp number. Store currency automatically presets to SAR.'
-                  : `Calling code ${currentCode}. Currency presets to ${getCountryByCallingCode(currentCode)?.currency || 'local currency'}.`}
-              </p>
-            </div>,
-            () => {
-              const entered = nationalPhone.replace(/[^0-9]/g, '');
-              if (!entered || entered.length < 5) {
-                setError(copy.invalid);
-                return;
-              }
-              const phone = normalizePhone(currentCode + entered);
-              if (!phone) {
-                setError(copy.invalid);
-                return;
-              }
-              const matched = getCountryByCallingCode(currentCode);
-              const presetCountry = matched ? matched.code : (draft.country || 'IN');
-              const presetCurrency = matched ? matched.currency : (draft.currency || 'INR');
-              void go('name', {
-                whatsappNumber: phone,
-                country: draft.country || presetCountry,
-                currency: draft.currency || presetCurrency
-              });
-            }
-          )}
-        </>
-      );
-      break;
-    }
-    case 'name':
-      title=t.stepStoreNameTitle; back='phone';
-      body=form(field(copy.name,draft.name,value=>patch({name:value}),{required:true,maxLength:100}),()=>{
-        if (!draft.name.trim()) {setError(copy.invalid);return;}
-        void go('country',{name:draft.name.trim()});
-      });
-      break;
-    case 'country': {
-      title = copy.country;
-      back = 'name';
-      const selectedCountry = draft.country || (callingCode ? getCountryByCallingCode(callingCode)?.code : 'IN') || 'IN';
-      const presetCurrency = draft.currency || getCurrencyForCountry(selectedCountry);
-      body = form(
-        <>
-          <label className="grid gap-1.5 text-sm font-semibold">
-            {copy.countryLabel}
-            <select
-              className={inputClass}
-              required
-              value={selectedCountry}
-              onChange={(event) => {
-                const country = event.target.value;
-                const currency = getCurrencyForCountry(country);
-                patch({ country, currency });
-              }}
-            >
-              <option value="">{copy.select}</option>
-              {COUNTRIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.flag} {regions.of(c.code) || c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex items-center justify-between rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-sm">
-            <div>
-              <span className="text-xs text-slate-500 block">{copy.currency} (preset based on country)</span>
-              <span className="font-extrabold text-slate-900 text-base">
-                {presetCurrency} ({COUNTRIES.find((c) => c.code === selectedCountry)?.symbol || presetCurrency})
-              </span>
+
+              {/* COLLECT WHATSAPP NUMBER & HIGHLIGHTED PUBLISH CTA */}
+              <form
+                onSubmit={(e) => void handlePublishStore(e)}
+                className="grid gap-4 rounded-2xl border-2 border-emerald-500 bg-gradient-to-br from-emerald-50 via-white to-emerald-50/70 p-4 sm:p-5 shadow-md"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="relative flex h-2.5 w-2.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600" />
+                    </span>
+                    <h2 className="text-base sm:text-lg font-black text-slate-900">{copy.whatsappSectionTitle}</h2>
+                  </div>
+                  <p className="text-xs text-slate-600">{copy.numberHelp}</p>
+                </div>
+
+                <div className="flex gap-2">
+                  <select
+                    aria-label="Country calling code"
+                    className="min-h-12 w-32 sm:w-40 shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-3 text-xs sm:text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                    dir="ltr"
+                    value={callingCode}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      setCallingCode(code);
+                      const matched = getCountryByCallingCode(code);
+                      if (matched) patch({ whatsappNumber: code + nationalPhone });
+                    }}
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.callingCode}>
+                        {c.flag} {c.callingCode} ({c.name})
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    dir="ltr"
+                    required
+                    maxLength={15}
+                    placeholder="9876543210"
+                    value={nationalPhone}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '');
+                      setNationalPhone(digits);
+                      patch({ whatsappNumber: callingCode + digits });
+                    }}
+                    className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-mono font-bold text-slate-900 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy || !draft.products.length}
+                  className="inline-flex min-h-13 w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] px-5 py-3.5 text-base font-black text-white shadow-xl shadow-emerald-600/30 ring-4 ring-emerald-500/25 transition-all cursor-pointer disabled:opacity-55"
+                >
+                  <Rocket className="h-5 w-5" />
+                  <span>{busy ? t.saving : copy.publishBtn}</span>
+                </button>
+              </form>
             </div>
-            <button
-              type="button"
-              className="text-xs font-bold text-emerald-800 underline hover:text-emerald-950"
-              onClick={() => void go('currency')}
-            >
-              Change Currency
-            </button>
-          </div>
-        </>,
-        () => void go('fulfillment', { country: selectedCountry, currency: presetCurrency })
-      );
-      break;
-    }
-    case 'currency': {
-      title = copy.currency;
-      back = 'country';
-      const currentCur = draft.currency || getCurrencyForCountry(draft.country);
-      body = form(
-        <label className="grid gap-1.5 text-sm font-semibold">
-          {copy.currency}
-          <select
-            className={inputClass}
-            required
-            value={currentCur}
-            onChange={(event) => patch({ currency: event.target.value })}
-          >
-            <option value="">{copy.select}</option>
-            {currencies.map((currency) => (
-              <option key={currency} value={currency}>
-                {currency}
-              </option>
-            ))}
-          </select>
-        </label>,
-        () => void go('fulfillment')
-      );
-      break;
-    }
-    case 'fulfillment':
-      title=copy.fulfillment; back='country';
-      body=(['pickup','delivery','both'] as const).map(method=>(
-        <div key={method}>{choice(copy[method],()=>void go(method==='pickup'?'products':'fee',{method}))}</div>
-      ));
-      break;
-    case 'fee':
-      title=copy.fee; back='fulfillment';
-      body=(['free','flat','chat'] as const).map(feeMode=>(
-        <div key={feeMode}>{choice(copy[feeMode],()=>void go(feeMode==='flat'?'feeAmount':'products',{feeMode}))}</div>
-      ));
-      break;
-    case 'feeAmount':
-      title=copy.feeAmount; back='fee';
-      body=form(field(copy.feeAmount+' · '+draft.currency,draft.fee,value=>patch({fee:value}),{
-        type:'number',inputMode:'decimal',min:0,max:100000000,step:'0.01',required:true
-      }),()=>void go('products'));
-      break;
-    case 'products':
-      title=copy.products; back=draft.method==='pickup'?'fulfillment':draft.feeMode==='flat'?'feeAmount':'fee';
-      body=<>{!draft.products.length ? <><p className="text-slate-600">{copy.productIntro}</p>{button(copy.startProduct,addProduct)}</> :
-        <><ul className="grid gap-2">{products}</ul>{button(copy.preview,()=>void go('review'))}
-          {draft.products.length<3 && button(copy.another,addProduct,secondary)}</>}</>;
-      break;
-    case 'productName':
-      title=copy.productName; back='products';
-      body=<>{productProgress}{form(field(copy.product,draft.productName,value=>patch({productName:value}),{required:true,maxLength:100}),()=>{
-        if (!draft.productName.trim()) {setError(copy.invalid);return;}
-        void go('productPrice');
-      })}</>;
-      break;
-    case 'productPrice':
-      title=copy.productPrice; back='productName';
-      body=<>{productProgress}{form(field(copy.price+' · '+draft.currency,draft.productPrice,value=>patch({productPrice:value}),{
-        type:'number',inputMode:'decimal',step:'0.01',min:'0.01',max:100000000,required:true
-      }),()=>void go('productPhoto'))}</>;
-      break;
-    case 'productPhoto':
-      title=copy.productPhoto; back='productPrice';
-      body=<>{productProgress}<p className="text-slate-600">{copy.photoHelp}</p>
-        {draft.productPhoto && (
-          <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-2">
-            <img src={draft.productPhoto} alt="" className="h-44 w-full rounded-xl object-contain"/>
-          </div>
-        )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <label className={`flex items-center justify-center gap-2.5 min-h-12 rounded-xl border border-emerald-600 bg-emerald-50 px-4 py-3 font-semibold text-emerald-800 cursor-pointer hover:bg-emerald-100 transition-colors shadow-sm text-sm ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
-            <Camera className="w-5 h-5 text-emerald-700 shrink-0" />
-            <span>{busy ? t.saving : copy.takePhoto}</span>
-            <input className="sr-only" type="file" accept="image/*" capture="environment" disabled={busy}
-              onChange={event=>{ void upload(event.currentTarget.files?.[0]);event.currentTarget.value=''; }}/>
-          </label>
-          <label className={`flex items-center justify-center gap-2.5 min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-700 cursor-pointer hover:bg-slate-50 transition-colors shadow-sm text-sm ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
-            <ImagePlus className="w-5 h-5 text-slate-600 shrink-0" />
-            <span>{busy ? t.saving : copy.chooseGallery}</span>
-            <input className="sr-only" type="file" accept="image/*" disabled={busy}
-              onChange={event=>{ void upload(event.currentTarget.files?.[0]);event.currentTarget.value=''; }}/>
-          </label>
-        </div>
-        {draft.productPhoto && button(copy.saveProduct,()=>saveProduct(draft.productPhoto))}
-        {button(copy.skipPhoto,()=>saveProduct(''),secondary)}
-      </>;
-      break;
-    case 'review':
-      title=t.stepPublishTitle; back='products';
-      body=<><div className="grid min-w-0 gap-3 rounded-xl bg-emerald-50 p-4">
-        <p className="break-words text-lg font-bold">{draft.name}</p>
-        <p className="text-sm">{copy.number} <bdi dir="ltr">+{draft.whatsappNumber}</bdi></p>
-        <p className="break-all text-sm"><span className="block font-semibold">{copy.address}</span><bdi dir="ltr">/store/{suggestedSlug || availableStoreSlug(draft.name,draft.id,[])}</bdi></p>
-        <p className="text-sm text-slate-600">{copy.reserved}</p>
-      </div><ul className="grid gap-2">{products}</ul>
-        {draft.products.length ? button(busy?t.saving:t.publishBtn,()=>void publish()) : <p>{copy.firstProduct}</p>}</>;
-      break;
-  }
+          )}
 
-  if (published) {
-    const path='/store/'+published.slug;
-    title=copy.live;
-    body=<><bdi dir="ltr" className="block break-all rounded-xl bg-emerald-50 p-4 text-sm">{window.location.origin}{path}</bdi>
-      {button(copied?copy.copied:copy.copy,()=>{
-        navigator.clipboard.writeText(window.location.origin+path).then(()=>setCopied(true),()=>setError(copy.error));
-      })}
-      <Link className={secondary} href={path}>{copy.open}</Link>
-      <Link className={secondary} href={path+'?test=1'}>{copy.test}</Link>
-      <Link className="justify-self-center text-sm text-emerald-800 underline" href="/dashboard">{t.seeYourStores}</Link></>;
-  }
+          {error && (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-semibold text-rose-700">
+              {error}
+            </p>
+          )}
 
-  const step = groups.findIndex(group=>group.includes(draft.step))+1;
-  return (
-    <main lang={locale} dir={locale==='ar'?'rtl':'ltr'} className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 font-bold"><span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 text-white">K</span>KadaLink</Link>
-          {draft.step!=='language'&&!published && <button type="button" disabled={busy} onClick={()=>{
-            setLanguageReturn(draft.step);
-            setDraft({...draft,step:'language'});
-          }}
-            className="min-h-11 text-sm font-semibold text-emerald-800">{copy.language}</button>}
-        </div>
-      </header>
-      <section className="mx-auto max-w-lg p-4 sm:py-12">
-        <div className="grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-7">
-          {draft.step!=='language'&&!published && <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
-            {back ? <button type="button" disabled={busy} className="inline-flex min-h-11 items-center gap-2 font-semibold text-emerald-800"
-              onClick={()=>void go(back!)}>{locale==='ar'?<ArrowDownLeft size={18}/>:<ArrowLeft size={18}/>} {t.back}</button> : <span/>}
-            <progress aria-label="Setup progress" value={step} max={groups.length} className="h-2 w-24 accent-emerald-700"/>
-          </div>}
-          <h1 ref={heading} tabIndex={-1} className="break-words text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
-          {body}
-          {error && <p role="alert" className="break-words text-sm text-rose-700">{error}</p>}
-          {signedIn&&!published&&draft.step!=='language' && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-sm">
-            <Link href="/dashboard" className="inline-flex min-h-11 items-center font-semibold text-emerald-800">← Back to my stores</Link>
-          </div>}
+          {signedIn && (
+            <div className="border-t border-slate-100 pt-3 flex items-center justify-between text-sm">
+              <Link href="/dashboard" className="font-bold text-emerald-800 hover:underline">
+                ← {t.seeYourStores}
+              </Link>
+            </div>
+          )}
         </div>
       </section>
     </main>

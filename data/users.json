@@ -50,7 +50,25 @@
     "email": "ckmuhammedsinan@gmail.com",
     "avatar": "https://lh3.googleusercontent.com/a/ACg8ocKMghoZ911MturLt5wE8m0ez0St76jm2VZuC3yoXGkJfA3M7g=s96-c",
     "role": "admin",
-    "createdAt": "2026-11-27T18:47:44.580Z"
+    "createdAt": "2026-11-27T18:47:44.580Z",
+    "onboardingDraft": {
+      "id": "store-488f1a9b-6998-419a-9ebe-5087807b3188",
+      "step": "name",
+      "locale": "en",
+      "method": "both",
+      "feeMode": "chat",
+      "whatsappNumber": "9146464973",
+      "name": "",
+      "country": "IN",
+      "currency": "INR",
+      "fee": "",
+      "productName": "",
+      "productPrice": "",
+      "productPhoto": "",
+      "products": []
+    },
+    "businessWhatsapp": "9146464973",
+    "locale": "en"
   },
   {
     "id": "usr-google-110217706319181285487",
@@ -60,13 +78,15 @@
     "role": "seller",
     "createdAt": "2026-11-28T12:02:09.576Z",
     "onboardingDraft": {
-      "id": "store-a52304e2-f93a-4132-ae06-d26e16e351b5",
-      "step": "products",
+      "id": "store-97af7221-c08e-4cf5-b49b-cd338af13b6b",
+      "step": "review",
       "locale": "en",
       "method": "both",
       "feeMode": "chat",
       "whatsappNumber": "918281096614",
-      "name": "RAJU",
+      "name": "Raju textiles",
+      "tagline": "",
+      "description": "",
       "country": "IN",
       "currency": "INR",
       "fee": "",
@@ -75,10 +95,10 @@
       "productPhoto": "",
       "products": [
         {
-          "id": "9ffa32f1-3ec7-4c02-b4b4-4a231fbd6c60",
-          "name": "Cream",
-          "price": 23,
-          "imageUrl": "",
+          "id": "prod-5c7a3935",
+          "name": "test",
+          "price": 2500,
+          "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796133770081-9526df89-b029-4c56-a525-a2bbb0e50eaf-GEU6YYNe18t1G6NP5SY0vNNYbZSLBw.png",
           "description": "",
           "unit": "",
           "inStock": true
@@ -95,5 +115,15 @@
     "avatar": "https://lh3.googleusercontent.com/a/ACg8ocKlDU3WJnMScCqSpcmOH9WMDcOXXX2YmJOTZW3C1Gl62TAHBQ=s96-c",
     "role": "seller",
     "createdAt": "2026-11-30T18:26:00.999Z"
+  },
+  {
+    "id": "usr-google-108721849514784942240",
+    "name": "Century Looms kannur",
+    "email": "centuryloomskannur@gmail.com",
+    "avatar": "https://lh3.googleusercontent.com/a/ACg8ocKaavAS2b5L_U7jjKAnDoXL2d2COiMj9GI4omehW0ha7slnEA=s96-c",
+    "role": "seller",
+    "createdAt": "2026-11-30T19:40:51.766Z",
+    "businessWhatsapp": "919946264693",
+    "locale": "en"
   }
 ]

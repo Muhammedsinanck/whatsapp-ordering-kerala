@@ -23,9 +23,15 @@ export async function GET(request: NextRequest) {
   googleAuthUrl.searchParams.set('access_type', 'offline');
   googleAuthUrl.searchParams.set('prompt', 'select_account');
 
+  const { searchParams } = new URL(request.url);
+  const requestedNext = searchParams.get('next') || '/';
+  const safeNext = ['/', '/onboarding', '/dashboard'].includes(requestedNext) ? requestedNext : '/';
+
   const state = randomBytes(32).toString('base64url');
   googleAuthUrl.searchParams.set('state', state);
   const response = NextResponse.redirect(googleAuthUrl.toString());
-  response.cookies.set('kadalink_oauth_state', state, { httpOnly:true, sameSite:'lax', secure:proto==='https', maxAge:600, path:'/' });
+  const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, secure: proto === 'https', maxAge: 600, path: '/' };
+  response.cookies.set('kadalink_oauth_state', state, cookieOpts);
+  response.cookies.set('kadalink_oauth_next', safeNext, cookieOpts);
   return response;
 }

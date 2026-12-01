@@ -36,7 +36,7 @@ function LoginContent() {
   }, [searchParams]);
 
   const handleGoogleOAuthRedirect = () => {
-    window.location.href = '/api/auth/google';
+    window.location.href = '/api/auth/google?next=/';
   };
 
   return (

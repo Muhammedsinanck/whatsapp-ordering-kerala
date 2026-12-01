@@ -80,6 +80,38 @@ export const TEMPLATES: Record<TemplateId, TemplateConfig> = {
     secondaryButtonClass: 'border-emerald-600 text-emerald-700 hover:bg-emerald-50 rounded-xl',
     badgeClass: 'bg-emerald-100 text-emerald-900 border border-emerald-200 rounded-md font-bold',
     fontFamily: 'font-sans',
-    description: 'Clean, fast-loading, contemporary design suitable for any craft, electronics, or multi-item business.'
+    description: 'Clean, fast-loading, contemporary design suitable for handmade crafts, planters, and makers.'
+  },
+  'artisan-gallery': {
+    id: 'artisan-gallery',
+    name: 'Artisan Gallery',
+    tagline: 'Curated indigo slate, warm gallery cream & gold',
+    badge: 'Best for Paintings & Wall Art',
+    previewBg: 'bg-indigo-100',
+    bgClass: 'bg-[#f8f7f4] text-slate-900',
+    headerBg: 'bg-[#1e293b] text-amber-50 border-b-4 border-indigo-400',
+    cardBg: 'bg-white border-indigo-100 shadow-sm hover:shadow-lg hover:border-indigo-300 rounded-2xl',
+    accentColor: '#4f46e5',
+    primaryButtonClass: 'bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold rounded-xl shadow-md shadow-indigo-600/20 active:scale-95',
+    secondaryButtonClass: 'border-indigo-600 text-indigo-700 hover:bg-indigo-50 rounded-xl',
+    badgeClass: 'bg-indigo-100 text-indigo-900 border border-indigo-200 font-bold',
+    fontFamily: 'font-serif',
+    description: 'Gallery-inspired framing with clean negative space so brush strokes and artwork shine.'
+  },
+  'jewel-luxe': {
+    id: 'jewel-luxe',
+    name: 'Royal Zari & Gold',
+    tagline: 'Velvet teal, antique 24K gold & ivory warmth',
+    badge: 'Best for Handmade Jewellery',
+    previewBg: 'bg-yellow-100',
+    bgClass: 'bg-[#fdfbf7] text-stone-900',
+    headerBg: 'bg-[#112a26] text-amber-100 border-b-4 border-amber-500',
+    cardBg: 'bg-white border-amber-200/80 shadow-sm hover:shadow-lg hover:border-amber-400 rounded-2xl',
+    accentColor: '#b45309',
+    primaryButtonClass: 'bg-amber-700 hover:bg-amber-800 text-white font-extrabold rounded-xl shadow-md shadow-amber-700/20 active:scale-95',
+    secondaryButtonClass: 'border-amber-700 text-amber-800 hover:bg-amber-50 rounded-xl',
+    badgeClass: 'bg-amber-100 text-amber-900 border border-amber-300 font-bold',
+    fontFamily: 'font-serif',
+    description: 'Rich heritage velvet and warm gold accents crafted for handmade jhumkas, resin, and beaded jewellery.'
   }
 };
