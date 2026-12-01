@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'KadaLink | Instant WhatsApp & Instagram Ordering Store',
-  description: 'Turn your WhatsApp & Instagram into an instant ordering store in 2 minutes. Built for home entrepreneurs worldwide.',
+  description: 'Turn your WhatsApp & Instagram into an instant ordering store in 2 minutes. Start your store at zero cost. Built for home entrepreneurs worldwide.',
 };
 
 export default function RootLayout({

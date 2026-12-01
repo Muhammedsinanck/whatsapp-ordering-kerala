@@ -23,6 +23,8 @@ export const TRANSLATIONS = {
     builtFor: 'Built for home entrepreneurs',
     heroTitlePrefix: 'Turn Your WhatsApp & Instagram Into An ',
     heroTitleHighlight: 'Instant Ordering Store',
+    zeroCostBadge: 'Zero Cost',
+    zeroCostHighlight: 'Start your store at zero cost',
     heroSubtitle:
       'Stop replying to "Price please DM" messages all day. Give your customers a clean permanent website link with instant WhatsApp checkout and automatic delivery calculation. Zero coding required.',
     createStoreCta: 'Create your store',
@@ -95,6 +97,8 @@ export const TRANSLATIONS = {
     builtFor: 'ചെറുകിട സംരംഭകർക്കായി രൂപകൽപ്പന ചെയ്തത്',
     heroTitlePrefix: 'നിങ്ങളുടെ വാട്സാപ്പും ഇൻസ്റ്റാഗ്രാമും ഒരു ',
     heroTitleHighlight: 'ഇൻസ്റ്റന്റ് ഓർഡറിംഗ് സ്റ്റോറാക്കൂ',
+    zeroCostBadge: 'ചെലവില്ല',
+    zeroCostHighlight: 'യാതൊരു ചെലവുമില്ലാതെ നിങ്ങളുടെ സ്റ്റോർ ആരംഭിക്കൂ',
     heroSubtitle:
       'ദിവസവും വരുന്ന "Price please DM" മെസ്സേജുകൾക്ക് മറുപടി അയച്ച് സമയം കളയേണ്ടതില്ല. ഉപഭോക്താക്കൾക്ക് ഉൽപ്പന്നങ്ങൾ കാണാനും വാട്സാപ്പിലൂടെ നേരിട്ട് ഓർഡർ ചെയ്യാനും ഒരു സ്ഥിര വെബ് ലിങ്ക് നേടൂ. കോഡിംഗ് ആവശ്യമില്ല.',
     createStoreCta: 'നിങ്ങളുടെ സ്റ്റോർ ആരംഭിക്കൂ',
@@ -167,6 +171,8 @@ export const TRANSLATIONS = {
     builtFor: 'घरेलू उद्यमियों और छोटे व्यापारियों के लिए',
     heroTitlePrefix: 'अपने व्हाट्सएप और इंस्टाग्राम को बनाएं एक ',
     heroTitleHighlight: 'इंस्टेंट ऑर्डरिंग स्टोर',
+    zeroCostBadge: 'शून्य शुल्क',
+    zeroCostHighlight: 'बिना किसी खर्च के अपना स्टोर शुरू करें',
     heroSubtitle:
       'हर दिन दर्जनों "Price please DM" मैसेजेस का जवाब देने से छुटकारा पाएं। ग्राहकों को अपनी आधिकारिक ऑनलाइन वेबसाइट का एक स्थायी लिंक दें, जहां वे सीधे व्हाट्सएप पर ऑर्डर दे सकें। बिना किसी कोडिंग के।',
     createStoreCta: 'अपना स्टोर बनाएं',
@@ -239,6 +245,8 @@ export const TRANSLATIONS = {
     builtFor: 'مُصمم لأصحاب المشاريع المنزلية',
     heroTitlePrefix: 'حوّل حسابك في واتساب وإنستغرام إلى ',
     heroTitleHighlight: 'متجر طلبات فوري',
+    zeroCostBadge: 'بدون تكلفة',
+    zeroCostHighlight: 'ابدأ متجرك بدون أي تكلفة',
     heroSubtitle:
       'توقف عن الرد على رسائل "السعر خاص" طوال اليوم. وفّر لعملائك رابطاً ثابتاً وسريعاً لموقعك مع إمكانية الطلب المباشر عبر واتساب وحساب التوصيل تلقائياً بدون أي برمجة.',
     createStoreCta: 'أنشئ متجرك الآن',

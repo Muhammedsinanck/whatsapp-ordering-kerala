@@ -56,6 +56,18 @@ export default function HomePage() {
             </span>
           </h1>
 
+          {/* Highlight: Start your store at zero cost */}
+          <div className="flex justify-center">
+            <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 border border-emerald-300/90 shadow-sm text-emerald-950">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-2xs">
+                {t.zeroCostBadge}
+              </span>
+              <span className="text-xs sm:text-sm font-extrabold tracking-tight">
+                {t.zeroCostHighlight}
+              </span>
+            </div>
+          </div>
+
           <p className="max-w-2xl mx-auto text-sm sm:text-base md:text-lg text-slate-600 leading-relaxed font-normal">
             {t.heroSubtitle}
           </p>
