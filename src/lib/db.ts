@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { Store, User } from '@/types';
 import { del, list, put } from '@vercel/blob';
+import { checkPassword } from '@/lib/session';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
@@ -619,7 +620,12 @@ const legacyCleaned = new Set<string>();
 function sanitizeLoadedUsers(users: User[]): { users: User[]; mutated: boolean } {
   let mutated = false;
   const cleaned = users.map((u) => {
-    if (typeof u.password === 'string' && !u.password.startsWith('scrypt:')) {
+    if (typeof u.password !== 'string') return u;
+    const isWeak =
+      !u.password.startsWith('scrypt:') ||
+      checkPassword('password123', u.password) ||
+      checkPassword('secretpassword', u.password);
+    if (isWeak) {
       mutated = true;
       const { password: _removed, ...rest } = u;
       return rest;
