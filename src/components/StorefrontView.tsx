@@ -11,7 +11,7 @@ import { formatPrice, normalizePhone } from '@/lib/commerce';
 import { CHECKOUT_COPY } from '@/lib/checkout-copy';
 import { STOREFRONT_COPY } from '@/lib/storefront-copy';
 import { LANGUAGES, TRANSLATIONS, type SupportedLanguage } from '@/lib/i18n';
-import { Truck, Plus, Minus, Search, Package, Pencil } from 'lucide-react';
+import { Truck, Plus, Minus, Search, Package, Pencil, X } from 'lucide-react';
 
 interface StorefrontViewProps {
   store: Store;
@@ -47,6 +47,7 @@ export default function StorefrontView({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [sampleChat, setSampleChat] = useState(false);
+  const [ownerBarDismissed, setOwnerBarDismissed] = useState(false);
 
   const t = TRANSLATIONS[locale] || TRANSLATIONS.en;
   const checkout = CHECKOUT_COPY[locale] || CHECKOUT_COPY.en;
@@ -92,25 +93,46 @@ export default function StorefrontView({
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
       className={`${previewMode ? 'min-h-[520px] rounded-2xl overflow-hidden border border-slate-200 shadow-inner relative' : 'min-h-screen pb-36'} flex flex-col ${template.bgClass}`}
     >
-      {/* Top Banner */}
+      {/* Industry-Standard Single Sticky Owner Bar (Shopify/Webflow pattern) */}
+      {canManage && !previewMode && !ownerBarDismissed && (
+        <div className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md text-white border-b border-slate-800 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+            <span className="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">
+              {copy.sellerBarNote}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 sm:px-3.5 py-1.5 text-xs font-black shadow-xs transition-all whitespace-nowrap"
+            >
+              <Pencil className="w-3.5 h-3.5 shrink-0" />
+              <span>{copy.editStore}</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setOwnerBarDismissed(true)}
+              aria-label="Hide owner bar"
+              className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Delivery Banner */}
       <div className="bg-emerald-800 text-emerald-50 px-4 py-2 text-xs flex items-center justify-between gap-3 shadow-inner">
         <div className="flex min-w-0 items-center gap-2 mx-auto sm:mx-0">
           <Truck className="w-3.5 h-3.5 flex-shrink-0" />
           <span className="font-medium truncate">{deliveryText}</span>
         </div>
-        {previewMode ? (
+        {previewMode && (
           <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
             {locale === 'ml' ? 'പ്രിവ്യൂ' : locale === 'hi' ? 'प्रीव्यू' : locale === 'ar' ? 'معاينة' : 'Preview'}
           </span>
-        ) : canManage ? (
-          <Link
-            href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
-            className="shrink-0 inline-flex items-center gap-1 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 py-1 text-[11px] font-black shadow-xs transition-all whitespace-nowrap"
-          >
-            <Pencil className="w-3 h-3 shrink-0" />
-            <span>{copy.editStore}</span>
-          </Link>
-        ) : null}
+        )}
       </div>
 
       {testOrder && !previewMode && (
@@ -135,17 +157,7 @@ export default function StorefrontView({
           <div className="min-w-0 flex-1 space-y-1.5 w-full">
             <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2.5">
               <h1 className="min-w-0 break-words text-xl sm:text-2xl font-extrabold tracking-tight">{store.name}</h1>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {canManage && !previewMode && (
-                  <Link
-                    href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow-md ring-2 ring-amber-200/70 transition-all whitespace-nowrap"
-                  >
-                    <Pencil className="w-3.5 h-3.5 shrink-0" />
-                    <span>{copy.editStore}</span>
-                  </Link>
-                )}
-
+              <div className="flex items-center gap-2">
                 <LanguageSwitcher
                   variant="storefront"
                   value={locale}
@@ -389,24 +401,23 @@ export default function StorefrontView({
 
       {/* Store Footer */}
       <footer className="mt-auto py-6 border-t border-slate-200/60 text-center text-xs text-slate-500 space-y-2 bg-white/40">
-        <div className="flex items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <span>{copy.powered}</span>
           <Link href="/" className="font-bold text-slate-800 hover:text-emerald-600">
             KadaLink
           </Link>
+          {!previewMode && !canManage && (
+            <>
+              <span className="text-slate-300">·</span>
+              <Link
+                href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
+                className="text-slate-400 hover:text-emerald-700 font-medium transition-colors"
+              >
+                {copy.signInToEdit}
+              </Link>
+            </>
+          )}
         </div>
-        {!previewMode && (
-          <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
-            <span>{copy.ownThisStore}</span>
-            <Link
-              href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
-              className="font-extrabold text-emerald-700 hover:text-emerald-800 hover:underline inline-flex items-center gap-1"
-            >
-              <Pencil className="w-3 h-3" />
-              <span>{copy.signInToEdit}</span>
-            </Link>
-          </div>
-        )}
         <div className="pt-2 flex justify-center">
           <label className="grid gap-1">
             <span className="sr-only">{copy.storeLanguage}</span>

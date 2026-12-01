@@ -25,7 +25,9 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const requestedNext = searchParams.get('next') || '/';
-  const safeNext = ['/', '/onboarding', '/dashboard'].includes(requestedNext) ? requestedNext : '/';
+  const isSafeDashboardStore = /^\/dashboard\?store=[a-zA-Z0-9_-]+$/.test(requestedNext);
+  const safeNext =
+    ['/', '/onboarding', '/dashboard'].includes(requestedNext) || isSafeDashboardStore ? requestedNext : '/';
 
   const state = randomBytes(32).toString('base64url');
   googleAuthUrl.searchParams.set('state', state);

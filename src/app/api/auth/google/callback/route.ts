@@ -89,12 +89,18 @@ export async function GET(request: NextRequest) {
       await saveUser(user);
     }
 
-    // 4. Respect intent: Store setup returns to /onboarding; plain Google login returns to front page / (or /admin for admins)
+    // 4. Respect intent: preserve /onboarding or /dashboard?store=<slug>; otherwise return to /admin (admins) or safeNext
     const nextCookie = request.cookies.get('kadalink_oauth_next')?.value;
-    const safeNext = nextCookie && ['/', '/onboarding', '/dashboard'].includes(nextCookie) ? nextCookie : '/';
-    const destination = safeNext === '/onboarding' ? '/onboarding' : isOwnerAdmin ? '/admin' : safeNext;
+    const isSafeDashboardStore = Boolean(nextCookie && /^\/dashboard\?store=[a-zA-Z0-9_-]+$/.test(nextCookie));
+    const safeNext =
+      nextCookie && (['/', '/onboarding', '/dashboard'].includes(nextCookie) || isSafeDashboardStore)
+        ? nextCookie
+        : '/';
+    const destination =
+      safeNext === '/onboarding' || isSafeDashboardStore ? safeNext : isOwnerAdmin ? '/admin' : safeNext;
+    const separator = destination.includes('?') ? '&' : '?';
 
-    const response = NextResponse.redirect(`${baseUrl}${destination}?auth=google_success`);
+    const response = NextResponse.redirect(`${baseUrl}${destination}${separator}auth=google_success`);
     response.cookies.delete('kadalink_oauth_state');
     response.cookies.delete('kadalink_oauth_next');
     return attachSession(response, user, proto === 'https', true);

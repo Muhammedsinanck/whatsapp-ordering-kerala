@@ -8,10 +8,9 @@ const en = {
   powered: 'Powered by',
   test: 'Test store preview',
   storeLanguage: 'Store language',
-  editStore: 'Edit Website',
-  sellerBarNote: 'You own this store',
-  ownThisStore: 'Own this store?',
-  signInToEdit: 'Edit Store'
+  editStore: 'Edit Store',
+  sellerBarNote: 'Owner Mode · Update prices, items or settings',
+  signInToEdit: 'Owner Sign In'
 };
 
 export const STOREFRONT_COPY: Record<SupportedLanguage, Record<keyof typeof en, string>> = {
@@ -24,10 +23,9 @@ export const STOREFRONT_COPY: Record<SupportedLanguage, Record<keyof typeof en, 
     powered: 'സഹായം നൽകുന്നത്',
     test: 'പരീക്ഷണ കടയുടെ പ്രിവ്യൂ',
     storeLanguage: 'കടയുടെ ഭാഷ',
-    editStore: 'വെബ്സൈറ്റ് എഡിറ്റ് ചെയ്യൂ',
-    sellerBarNote: 'ഇത് നിങ്ങളുടെ കടയാണ്',
-    ownThisStore: 'ഇത് നിങ്ങളുടെ കടയാണോ?',
-    signInToEdit: 'സ്റ്റോർ എഡിറ്റ് ചെയ്യൂ'
+    editStore: 'സ്റ്റോർ എഡിറ്റ് ചെയ്യൂ',
+    sellerBarNote: 'ഉടമ മോഡ് · ഉൽപ്പന്നങ്ങളും വിലയും വിവരങ്ങളും മാറ്റാം',
+    signInToEdit: 'ഉടമ ലോഗിൻ'
   },
   hi: {
     search: 'प्रोडक्ट खोजें',
@@ -37,10 +35,9 @@ export const STOREFRONT_COPY: Record<SupportedLanguage, Record<keyof typeof en, 
     powered: 'से संचालित',
     test: 'टेस्ट स्टोर का प्रीव्यू',
     storeLanguage: 'दुकान की भाषा',
-    editStore: 'वेबसाइट एडिट करें',
-    sellerBarNote: 'यह आपका स्टोर है',
-    ownThisStore: 'क्या यह आपका स्टोर है?',
-    signInToEdit: 'स्टोर एडिट करें'
+    editStore: 'स्टोर एडिट करें',
+    sellerBarNote: 'ओनर मोड · आइटम, कीमतें और सेटिंग्स बदलें',
+    signInToEdit: 'ओनर लॉगिन'
   },
   ar: {
     search: 'ابحث عن المنتجات',
@@ -51,8 +48,7 @@ export const STOREFRONT_COPY: Record<SupportedLanguage, Record<keyof typeof en, 
     test: 'معاينة المتجر التجريبي',
     storeLanguage: 'لغة المتجر',
     editStore: 'تعديل المتجر',
-    sellerBarNote: 'أنت مالك هذا المتجر',
-    ownThisStore: 'هل أنت صاحب المتجر؟',
-    signInToEdit: 'تعديل المتجر'
+    sellerBarNote: 'وضع المالك · عدّل المنتجات والأسعار والإعدادات',
+    signInToEdit: 'دخول المالك'
   }
 };
