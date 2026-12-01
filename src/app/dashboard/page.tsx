@@ -86,6 +86,31 @@ export default function DashboardPage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('kadalink-active-store', { detail: { slug: currentStore?.slug } })
+    );
+  }, [currentStore?.slug]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (!user) return;
+      void fetch(`/api/stores?ownerEmail=${encodeURIComponent(user.email)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((stores: Store[] | null) => {
+          if (!stores) return;
+          setUserStores(stores);
+          if (currentStore) {
+            const refreshed = stores.find((s) => s.id === currentStore.id);
+            setCurrentStore(refreshed || null);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('kadalink-stores-changed', refresh);
+    return () => window.removeEventListener('kadalink-stores-changed', refresh);
+  }, [user, currentStore]);
+
   const handleSaveStore = async (updatedStore?: Store) => {
     const target = updatedStore || currentStore;
     if (!target) return;

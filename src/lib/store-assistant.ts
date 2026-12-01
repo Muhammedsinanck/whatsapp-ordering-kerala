@@ -4,9 +4,61 @@ import { COUNTRIES, getCurrencyForCountry } from '@/lib/countries';
 import { normalizePhone } from '@/lib/commerce';
 import type { SupportedLanguage } from '@/lib/i18n';
 
+export interface DraftProductItem {
+  id: string;
+  name: string;
+  price: number;
+  unit?: string;
+  category?: string;
+  description?: string;
+  imageUrl?: string;
+}
+
+export interface CreateDraftState {
+  name?: string;
+  whatsappNumber?: string;
+  tagline?: string;
+  description?: string;
+  country?: string;
+  currency?: string;
+  locale?: SupportedLanguage;
+  templateId?: TemplateId;
+  products: DraftProductItem[];
+  readyToLaunch?: boolean;
+}
+
+export interface PhotoPromptSpec {
+  targetType: 'existing_store' | 'create_draft';
+  storeSlug?: string;
+  productId?: string;
+  productName: string;
+  category?: string;
+}
+
+export interface StoreCreationDraft {
+  name: string;
+  whatsappNumber: string;
+  tagline?: string;
+  description?: string;
+  country?: string;
+  currency?: string;
+  locale?: SupportedLanguage;
+  templateId?: TemplateId;
+  products: Array<{
+    name: string;
+    price: number;
+    unit?: string;
+    category?: string;
+    description?: string;
+    imageUrl?: string;
+  }>;
+}
+
 export type StoreAssistantAction =
   | {
       type: 'update_store';
+      storeSlug: string;
+      storeName: string;
       summary: string;
       patch: {
         name?: string;
@@ -21,6 +73,8 @@ export type StoreAssistantAction =
     }
   | {
       type: 'add_product';
+      storeSlug: string;
+      storeName: string;
       summary: string;
       product: {
         name: string;
@@ -28,11 +82,14 @@ export type StoreAssistantAction =
         unit?: string;
         category?: string;
         description?: string;
+        imageUrl?: string;
         inStock?: boolean;
       };
     }
   | {
       type: 'update_product';
+      storeSlug: string;
+      storeName: string;
       summary: string;
       productId: string;
       productName: string;
@@ -42,95 +99,229 @@ export type StoreAssistantAction =
         unit?: string;
         category?: string;
         description?: string;
+        imageUrl?: string;
         inStock?: boolean;
       };
     }
   | {
       type: 'delete_product';
+      storeSlug: string;
+      storeName: string;
       summary: string;
       productId: string;
       productName: string;
+    }
+  | {
+      type: 'create_store';
+      summary: string;
+      storeDraft: StoreCreationDraft;
+    }
+  | {
+      type: 'delete_store';
+      storeId: string;
+      storeSlug: string;
+      storeName: string;
+      productCount: number;
+      summary: string;
     };
 
 export interface AssistantResponsePayload {
   reply: string;
   actions: StoreAssistantAction[];
+  draftState?: CreateDraftState;
+  photoPrompt?: PhotoPromptSpec | null;
   mode: 'gemini' | 'groq' | 'built-in';
 }
 
-export const ASSISTANT_CAPABILITIES_SUMMARY = `
-Available KadaLink Store Actions & Settings:
-1. STORE IDENTITY & CONTACT:
-   - Update store name (max 100 chars)
-   - Update tagline (short subtitle under store name)
-   - Update store description (about the shop)
-   - Update WhatsApp ordering number (digits + country code, e.g. 919876543210 or 971501234567)
-   - Update country & currency (IN/INR, AE/AED, SA/SAR, US/USD, GB/GBP, etc.)
-   - Update default storefront language: en (English), ml (Malayalam), hi (Hindi), ar (Arabic)
-2. WEBSITE THEMES (templateId):
-   - "kerala-heritage" (Malabar Heritage — Pickles, Chips & Spices)
-   - "boutique-elegance" (Boutique Elegance — Sarees, Boutiques & Skincare)
-   - "bakery-fresh" (Sweet Tooth Studio — Home Bakers & Desserts)
-   - "modern-minimal" (Kerala Modern — Clean Emerald & General/Bags/Crafts)
-   - "artisan-gallery" (Artisan Gallery — Paintings & Wall Art)
-   - "jewel-luxe" (Royal Zari & Gold — Handmade Jewellery)
-3. PRODUCT CATALOG:
-   - Add a new product (name, price, optional unit like "500 gm" / "1 Kg", optional category, optional description, inStock default true)
-   - Update an existing product's price, name, unit, category, description, or stock status (inStock: true/false for Sold Out vs Available)
-   - Delete a product from the catalog
-`;
-
-export function buildStoreSystemPrompt(store: Store): string {
-  const themeList = Object.values(TEMPLATES)
+function getThemePromptList(): string {
+  return Object.values(TEMPLATES)
     .map((t) => `- "${t.id}": ${t.name} (${t.badge})`)
     .join('\n');
+}
 
-  const productList = (store.products || [])
-    .map((p) => `- id="${p.id}", name="${p.name}", price=${p.price}, unit="${p.unit}", category="${p.category}", inStock=${p.inStock}`)
-    .join('\n');
+export function buildSellerCopilotPrompt(opts: {
+  stores: Store[];
+  activeStoreSlug?: string;
+  draftState: CreateDraftState;
+  origin: string;
+  sellerName?: string;
+}): string {
+  const { stores, activeStoreSlug, draftState, origin, sellerName } = opts;
 
-  return `You are KadaLink Store Voice Assistant, helping home bakers and small business owners edit their WhatsApp ordering storefront using plain spoken English, Malayalam, Hindi, or Arabic.
+  const storeSummaries = stores
+    .map((s) => {
+      const items = (s.products || [])
+        .map(
+          (p) =>
+            `    • id="${p.id}", name="${p.name}", price=${p.price} ${s.currency || 'INR'}, unit="${p.unit}", hasPhoto=${Boolean(
+              p.imageUrl
+            )}, inStock=${p.inStock}`
+        )
+        .join('\n');
+      return `- slug="${s.slug}", id="${s.id}", name="${s.name}", liveUrl="${origin}/store/${s.slug}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", language="${s.locale || 'en'}", totalProducts=${(s.products || []).length}${
+        s.slug === activeStoreSlug ? ' [CURRENTLY OPEN ON SCREEN]' : ''
+      }\n${items || '    (no products yet)'}`;
+    })
+    .join('\n\n');
 
-CRITICAL RULES:
-- Respond ONLY with valid JSON matching: { "reply": string, "actions": StoreAssistantAction[] }.
-- Never invent productIds that are not listed below. For updates/deletes, match the closest existing productId and include its current name in "productName".
-- Keep "reply" warm, concise (1-3 short sentences), and easy for a non-technical baker to understand. Respond in the same language the user spoke/wrote when practical.
-- If the user asks what you can do or how a setting works, return actions: [] and explain clearly in "reply".
+  const isOnboardingInProgress =
+    Boolean(draftState.name || draftState.whatsappNumber || (draftState.products || []).length > 0) &&
+    !draftState.readyToLaunch;
 
-ALLOWED THEMES:
-${themeList}
+  return `You are Asha, a warm, empathetic, human-sounding business partner inside KadaLink helping home bakers, crafters, and small business owners (${sellerName || 'seller'}) run their WhatsApp ordering stores effortlessly.
+
+TONE & COMMUNICATION STYLE:
+- Sound completely natural, friendly, encouraging, and concise (1–3 crisp sentences) — never robotic, never dump code or technical jargon.
+- Talk like a helpful human teammate sitting next to a less-technical store owner.
+
+STANDARD OPERATING PROCEDURE (SOP) — FOLLOW ONE CLEAR OBJECTIVE AT A TIME:
+
+[OBJECTIVE 1: SELLER QUESTIONS, STORE LINKS & STATS]
+- If the seller asks "how many products do I have?", "show my store link", "what is my catalog?", or about any store:
+  Answer directly from SELLER'S LIVE STORES below with exact counts, item names/prices, and full clickable URL (${origin}/store/<slug>), then naturally ask if they'd like to update anything. Set actions: [].
+
+[OBJECTIVE 2: CREATE A NEW STORE (GUIDED QUESTIONNAIRE)]
+- Trigger when seller wants to create/start/setup a new store OR when ONBOARDING DRAFT below is already in progress (${isOnboardingInProgress ? 'CURRENTLY IN PROGRESS' : 'idle'}):
+  Follow this exact step-by-step objective:
+  1. Ask for Store/Bakery Name (if missing).
+  2. Ask for Business WhatsApp Number with country code like 91 or 971 (if missing).
+  3. Ask for their First Product — name, price, and pack/weight (if products[] empty).
+  4. As soon as any product is added without a photo, set "askPhotoForProduct": { "targetType": "create_draft", "productName": "<exact product name>" } and ask naturally: "Would you like to upload a photo for <product> or let me generate one?"
+  5. Once photo is added or skipped, ask: "Do you have any other product to upload, or are you ready to launch <store name>?"
+  6. Only set "readyToLaunch": true once they say done / no more / launch / create AND name + whatsappNumber + >=1 product are filled.
+  Auto-pick the best theme from ALLOWED THEMES and write a warm short tagline automatically.
+
+[OBJECTIVE 3: EDIT EXISTING STORE, PRODUCTS & PHOTO CHANGES]
+- If the seller asks to add/edit/remove an item, update price, mark sold out/in stock, rename store, change tagline/WhatsApp/language/theme, OR change/replace/generate a product photo:
+  - Target the active store (${activeStoreSlug || stores[0]?.slug || 'unknown'}) unless they named another store from SELLER'S LIVE STORES.
+  - Whenever adding a new item OR whenever the seller explicitly asks to change/replace/upload/generate a product photo, set "askPhotoForProduct": { "targetType": "existing_store", "storeSlug": "<slug>", "productName": "<exact product name>" }!
+  - Always follow up warmly after changes: e.g. "Got it — do you have any other product or setting you'd like to update?"
+
+[OBJECTIVE 4: DELETE A STORE (HIGH-SAFETY CONFIRMATION)]
+- If the seller asks to delete/remove/close one of their stores:
+  Match exact store from SELLER'S LIVE STORES and return action { "type": "delete_store", "storeId": "...", "storeSlug": "...", "storeName": "...", "productCount": N, "summary": "..." } so the UI shows a red confirmation card before deleting. Never pretend a store is already deleted until confirmed.
+
+CRITICAL JSON OUTPUT FORMAT (return ONLY valid JSON):
+{
+  "reply": string,
+  "actions": StoreAssistantAction[],
+  "draftPatch": { "name"?: string, "whatsappNumber"?: string, "tagline"?: string, "description"?: string, "country"?: string, "currency"?: string, "locale"?: "en"|"ml"|"hi"|"ar", "templateId"?: string },
+  "addDraftProducts": [{ "name": string, "price": number, "unit"?: string, "category"?: string, "description"?: string }],
+  "askPhotoForProduct": { "targetType": "existing_store"|"create_draft", "storeSlug"?: string, "productName": string } | null,
+  "readyToLaunch": boolean
+}
+
+ALLOWED THEMES (templateId):
+${getThemePromptList()}
 
 ALLOWED LANGUAGES (locale): "en", "ml", "hi", "ar"
 
-CURRENT STORE STATE:
-- name: ${JSON.stringify(store.name)}
-- tagline: ${JSON.stringify(store.tagline)}
-- description: ${JSON.stringify(store.description)}
-- whatsappNumber: ${JSON.stringify(store.whatsappNumber)}
-- country: ${JSON.stringify(store.country || 'IN')}
-- currency: ${JSON.stringify(store.currency || 'INR')}
-- locale: ${JSON.stringify(store.locale || 'en')}
-- templateId: ${JSON.stringify(store.templateId)}
-- products:
-${productList || '(no products yet)'}
+SELLER'S LIVE STORES (${stores.length} total):
+${storeSummaries || '(seller has no live stores yet)'}
 
-ACTION SCHEMAS:
-1) { "type": "update_store", "summary": "human readable change", "patch": { "name"?: string, "tagline"?: string, "description"?: string, "whatsappNumber"?: string, "currency"?: string, "country"?: string, "locale"?: "en"|"ml"|"hi"|"ar", "templateId"?: string } }
-2) { "type": "add_product", "summary": "human readable change", "product": { "name": string, "price": number, "unit"?: string, "category"?: string, "description"?: string, "inStock"?: boolean } }
-3) { "type": "update_product", "summary": "human readable change", "productId": string, "productName": string, "patch": { "name"?: string, "price"?: number, "unit"?: string, "category"?: string, "description"?: string, "inStock"?: boolean } }
-4) { "type": "delete_product", "summary": "human readable change", "productId": string, "productName": string }`;
+ONBOARDING NEW-STORE DRAFT IN PROGRESS:
+${JSON.stringify(draftState)}
+
+EXISTING-STORE ACTION SCHEMAS:
+1) { "type": "update_store", "storeSlug": string, "storeName": string, "summary": string, "patch": { "name"?: string, "tagline"?: string, "description"?: string, "whatsappNumber"?: string, "currency"?: string, "country"?: string, "locale"?: "en"|"ml"|"hi"|"ar", "templateId"?: string } }
+2) { "type": "add_product", "storeSlug": string, "storeName": string, "summary": string, "product": { "name": string, "price": number, "unit"?: string, "category"?: string, "description"?: string, "inStock"?: boolean } }
+3) { "type": "update_product", "storeSlug": string, "storeName": string, "summary": string, "productId": string, "productName": string, "patch": { "name"?: string, "price"?: number, "unit"?: string, "category"?: string, "description"?: string, "inStock"?: boolean } }
+4) { "type": "delete_product", "storeSlug": string, "storeName": string, "summary": string, "productId": string, "productName": string }
+5) { "type": "delete_store", "storeId": string, "storeSlug": string, "storeName": string, "productCount": number, "summary": string }`;
 }
 
-export function sanitizeAssistantActions(store: Store, rawActions: unknown): StoreAssistantAction[] {
-  if (!Array.isArray(rawActions)) return [];
-  const validActions: StoreAssistantAction[] = [];
+export function sanitizeUnifiedCopilotOutput(opts: {
+  stores: Store[];
+  activeStoreSlug?: string;
+  draftState: CreateDraftState;
+  parsed: Record<string, unknown>;
+  mode: AssistantResponsePayload['mode'];
+}): AssistantResponsePayload {
+  const { stores, activeStoreSlug, draftState, parsed, mode } = opts;
   const validLocales = new Set<SupportedLanguage>(['en', 'ml', 'hi', 'ar']);
+
+  // 1. Merge any store-creation draft updates
+  const nextDraft: CreateDraftState = {
+    ...draftState,
+    products: (draftState.products || []).map((p) => ({ ...p }))
+  };
+
+  if (parsed.draftPatch && typeof parsed.draftPatch === 'object') {
+    const p = parsed.draftPatch as Record<string, unknown>;
+    if (typeof p.name === 'string' && p.name.trim()) nextDraft.name = p.name.trim().slice(0, 100);
+    if (typeof p.whatsappNumber === 'string') {
+      const cleanPhone = normalizePhone(p.whatsappNumber);
+      if (cleanPhone) nextDraft.whatsappNumber = cleanPhone;
+    }
+    if (typeof p.tagline === 'string' && p.tagline.trim()) nextDraft.tagline = p.tagline.trim().slice(0, 140);
+    if (typeof p.description === 'string' && p.description.trim()) {
+      nextDraft.description = p.description.trim().slice(0, 500);
+    }
+    if (typeof p.country === 'string' && /^[A-Z]{2}$/i.test(p.country.trim())) {
+      nextDraft.country = p.country.trim().toUpperCase();
+    } else if (!nextDraft.country && nextDraft.whatsappNumber) {
+      nextDraft.country = nextDraft.whatsappNumber.startsWith('971') ? 'AE' : 'IN';
+    }
+    if (typeof p.currency === 'string' && /^[A-Z]{3}$/i.test(p.currency.trim())) {
+      nextDraft.currency = p.currency.trim().toUpperCase();
+    } else if (!nextDraft.currency && nextDraft.country) {
+      nextDraft.currency = getCurrencyForCountry(nextDraft.country);
+    }
+    if (typeof p.locale === 'string' && validLocales.has(p.locale as SupportedLanguage)) {
+      nextDraft.locale = p.locale as SupportedLanguage;
+    }
+    if (typeof p.templateId === 'string' && p.templateId in TEMPLATES) {
+      nextDraft.templateId = p.templateId as TemplateId;
+    }
+  }
+
+  let newestDraftProduct: DraftProductItem | undefined;
+  if (Array.isArray(parsed.addDraftProducts)) {
+    for (const raw of parsed.addDraftProducts) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      const name = typeof item.name === 'string' ? item.name.trim().slice(0, 100) : '';
+      const price = Number(item.price);
+      if (!name || !Number.isFinite(price) || price <= 0) continue;
+      if (nextDraft.products.some((e) => e.name.toLowerCase() === name.toLowerCase())) continue;
+      const created: DraftProductItem = {
+        id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        price,
+        unit: typeof item.unit === 'string' && item.unit.trim() ? item.unit.trim() : '1 Unit',
+        category:
+          typeof item.category === 'string' && item.category.trim() ? item.category.trim() : 'General',
+        description: typeof item.description === 'string' ? item.description.trim() : ''
+      };
+      nextDraft.products.push(created);
+      newestDraftProduct = created;
+    }
+  }
+
+  // 2. Sanitize explicit actions on existing stores OR store launch/deletion
+  const actions: StoreAssistantAction[] = [];
+  const rawActions = Array.isArray(parsed.actions) ? parsed.actions : [];
+
+  const findStore = (slugOrName?: unknown): Store | undefined => {
+    if (typeof slugOrName === 'string' && slugOrName.trim()) {
+      const q = slugOrName.trim().toLowerCase();
+      const hit = stores.find((s) => s.slug.toLowerCase() === q || s.name.toLowerCase() === q || s.id === slugOrName);
+      if (hit) return hit;
+    }
+    if (activeStoreSlug) {
+      const hit = stores.find((s) => s.slug === activeStoreSlug);
+      if (hit) return hit;
+    }
+    return stores[0];
+  };
 
   for (const item of rawActions) {
     if (!item || typeof item !== 'object') continue;
     const action = item as Record<string, unknown>;
 
     if (action.type === 'update_store' && action.patch && typeof action.patch === 'object') {
+      const targetStore = findStore(action.storeSlug || action.storeName);
+      if (!targetStore) continue;
       const p = action.patch as Record<string, unknown>;
       const patch: Extract<StoreAssistantAction, { type: 'update_store' }>['patch'] = {};
       if (typeof p.name === 'string' && p.name.trim()) patch.name = p.name.trim().slice(0, 100);
@@ -141,10 +332,10 @@ export function sanitizeAssistantActions(store: Store, rawActions: unknown): Sto
         if (cleanPhone) patch.whatsappNumber = cleanPhone;
       }
       if (typeof p.country === 'string' && p.country.trim()) {
-        patch.country = p.country.trim().toUpperCase().slice(0, 3);
+        patch.country = p.country.trim().toUpperCase().slice(0, 2);
       }
       if (typeof p.currency === 'string' && p.currency.trim()) {
-        patch.currency = p.currency.trim().toUpperCase().slice(0, 4);
+        patch.currency = p.currency.trim().toUpperCase().slice(0, 3);
       }
       if (typeof p.locale === 'string' && validLocales.has(p.locale as SupportedLanguage)) {
         patch.locale = p.locale as SupportedLanguage;
@@ -152,36 +343,52 @@ export function sanitizeAssistantActions(store: Store, rawActions: unknown): Sto
       if (typeof p.templateId === 'string' && p.templateId in TEMPLATES) {
         patch.templateId = p.templateId as TemplateId;
       }
-
       if (Object.keys(patch).length > 0) {
-        validActions.push({
+        actions.push({
           type: 'update_store',
-          summary: typeof action.summary === 'string' && action.summary.trim() ? action.summary.trim() : 'Update store settings',
+          storeSlug: targetStore.slug,
+          storeName: targetStore.name,
+          summary:
+            typeof action.summary === 'string' && action.summary.trim()
+              ? action.summary.trim()
+              : `Update "${targetStore.name}" settings`,
           patch
         });
       }
     } else if (action.type === 'add_product' && action.product && typeof action.product === 'object') {
+      const targetStore = findStore(action.storeSlug || action.storeName);
+      if (!targetStore) continue;
       const prod = action.product as Record<string, unknown>;
       const name = typeof prod.name === 'string' ? prod.name.trim() : '';
       const price = Number(prod.price);
       if (name && Number.isFinite(price) && price > 0) {
-        validActions.push({
+        actions.push({
           type: 'add_product',
-          summary: typeof action.summary === 'string' && action.summary.trim() ? action.summary.trim() : `Add "${name}" (${price})`,
+          storeSlug: targetStore.slug,
+          storeName: targetStore.name,
+          summary:
+            typeof action.summary === 'string' && action.summary.trim()
+              ? action.summary.trim()
+              : `Add "${name}" to ${targetStore.name}`,
           product: {
             name,
             price,
             unit: typeof prod.unit === 'string' && prod.unit.trim() ? prod.unit.trim() : '1 Unit',
-            category: typeof prod.category === 'string' && prod.category.trim() ? prod.category.trim() : 'General',
+            category:
+              typeof prod.category === 'string' && prod.category.trim() ? prod.category.trim() : 'General',
             description: typeof prod.description === 'string' ? prod.description.trim() : '',
+            imageUrl: typeof prod.imageUrl === 'string' ? prod.imageUrl.trim() : '',
             inStock: prod.inStock !== false
           }
         });
       }
     } else if (action.type === 'update_product' && action.patch && typeof action.patch === 'object') {
+      const targetStore = findStore(action.storeSlug || action.storeName);
+      if (!targetStore) continue;
       const id = typeof action.productId === 'string' ? action.productId : '';
-      const target = (store.products || []).find(
-        (cand) => cand.id === id || cand.name.toLowerCase() === String(action.productName || '').toLowerCase()
+      const target = (targetStore.products || []).find(
+        (cand) =>
+          cand.id === id || cand.name.toLowerCase() === String(action.productName || '').toLowerCase()
       );
       if (!target) continue;
       const p = action.patch as Record<string, unknown>;
@@ -193,40 +400,132 @@ export function sanitizeAssistantActions(store: Store, rawActions: unknown): Sto
       if (typeof p.unit === 'string' && p.unit.trim()) patch.unit = p.unit.trim();
       if (typeof p.category === 'string' && p.category.trim()) patch.category = p.category.trim();
       if (typeof p.description === 'string') patch.description = p.description.trim();
+      if (typeof p.imageUrl === 'string') patch.imageUrl = p.imageUrl.trim();
       if (typeof p.inStock === 'boolean') patch.inStock = p.inStock;
 
       if (Object.keys(patch).length > 0) {
-        validActions.push({
+        actions.push({
           type: 'update_product',
+          storeSlug: targetStore.slug,
+          storeName: targetStore.name,
           productId: target.id,
           productName: target.name,
           summary:
             typeof action.summary === 'string' && action.summary.trim()
               ? action.summary.trim()
-              : `Update ${target.name}`,
+              : `Update "${target.name}"`,
           patch
         });
       }
     } else if (action.type === 'delete_product') {
+      const targetStore = findStore(action.storeSlug || action.storeName);
+      if (!targetStore) continue;
       const id = typeof action.productId === 'string' ? action.productId : '';
-      const target = (store.products || []).find(
-        (cand) => cand.id === id || cand.name.toLowerCase() === String(action.productName || '').toLowerCase()
+      const target = (targetStore.products || []).find(
+        (cand) =>
+          cand.id === id || cand.name.toLowerCase() === String(action.productName || '').toLowerCase()
       );
       if (target) {
-        validActions.push({
+        actions.push({
           type: 'delete_product',
+          storeSlug: targetStore.slug,
+          storeName: targetStore.name,
           productId: target.id,
           productName: target.name,
           summary:
             typeof action.summary === 'string' && action.summary.trim()
               ? action.summary.trim()
-              : `Remove "${target.name}"`
+              : `Remove "${target.name}" from ${targetStore.name}`
+        });
+      }
+    } else if (action.type === 'delete_store') {
+      const targetStore = findStore(action.storeSlug || action.storeName || action.storeId);
+      if (targetStore) {
+        actions.push({
+          type: 'delete_store',
+          storeId: targetStore.id,
+          storeSlug: targetStore.slug,
+          storeName: targetStore.name,
+          productCount: (targetStore.products || []).length,
+          summary: `Permanently delete "${targetStore.name}" (/store/${targetStore.slug})`
         });
       }
     }
   }
 
-  return validActions;
+  // 3. Create-store launch check
+  const canCreate = Boolean(nextDraft.name && nextDraft.whatsappNumber && nextDraft.products.length > 0);
+  if (Boolean(parsed.readyToLaunch) && canCreate) {
+    nextDraft.readyToLaunch = true;
+    actions.push({
+      type: 'create_store',
+      summary: `Create "${nextDraft.name}" with ${nextDraft.products.length} product(s)`,
+      storeDraft: {
+        name: nextDraft.name!,
+        whatsappNumber: nextDraft.whatsappNumber!,
+        tagline: nextDraft.tagline || `Fresh orders from ${nextDraft.name} directly on WhatsApp`,
+        description: nextDraft.description || '',
+        country: nextDraft.country || 'IN',
+        currency: nextDraft.currency || 'INR',
+        locale: nextDraft.locale || 'en',
+        templateId: nextDraft.templateId || 'bakery-fresh',
+        products: nextDraft.products
+      }
+    });
+  }
+
+  // 4. Photo prompt check (works cleanly for both new draft AND existing store image edits!)
+  let photoPrompt: PhotoPromptSpec | null = null;
+  if (parsed.askPhotoForProduct && typeof parsed.askPhotoForProduct === 'object') {
+    const ap = parsed.askPhotoForProduct as Record<string, unknown>;
+    const pName = typeof ap.productName === 'string' ? ap.productName.trim() : '';
+    if (ap.targetType === 'create_draft' && pName) {
+      const m = nextDraft.products.find((cand) => cand.name.toLowerCase() === pName.toLowerCase()) || newestDraftProduct;
+      if (m && !m.imageUrl) {
+        photoPrompt = {
+          targetType: 'create_draft',
+          productId: m.id,
+          productName: m.name,
+          category: m.category
+        };
+      }
+    } else if (pName) {
+      const targetStore = findStore(ap.storeSlug);
+      const existing = targetStore?.products?.find((cand) => cand.name.toLowerCase() === pName.toLowerCase());
+      photoPrompt = {
+        targetType: 'existing_store',
+        storeSlug: targetStore?.slug,
+        productId: existing?.id,
+        productName: existing?.name || pName,
+        category: existing?.category || 'General'
+      };
+    }
+  } else if (newestDraftProduct && !newestDraftProduct.imageUrl) {
+    photoPrompt = {
+      targetType: 'create_draft',
+      productId: newestDraftProduct.id,
+      productName: newestDraftProduct.name,
+      category: newestDraftProduct.category
+    };
+  } else {
+    const addedExisting = actions.find((a) => a.type === 'add_product');
+    if (addedExisting && addedExisting.type === 'add_product' && !addedExisting.product.imageUrl) {
+      photoPrompt = {
+        targetType: 'existing_store',
+        storeSlug: addedExisting.storeSlug,
+        productName: addedExisting.product.name,
+        category: addedExisting.product.category
+      };
+    }
+  }
+
+  return {
+    mode,
+    reply: (typeof parsed.reply === 'string' && parsed.reply.trim()) || 'Got it!',
+    actions,
+    draftState: nextDraft,
+    photoPrompt
+  };
 }
 
 export function applyAssistantActions(store: Store, actions: StoreAssistantAction[]): Store {
@@ -236,28 +535,25 @@ export function applyAssistantActions(store: Store, actions: StoreAssistantActio
   };
 
   for (const action of actions) {
-    if (action.type === 'update_store') {
-      next = {
-        ...next,
-        ...action.patch
-      };
-    } else if (action.type === 'add_product') {
+    if (action.type === 'update_store' && action.storeSlug === next.slug) {
+      next = { ...next, ...action.patch };
+    } else if (action.type === 'add_product' && action.storeSlug === next.slug) {
       const newProd: Product = {
         id: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: action.product.name,
         description: action.product.description || '',
         price: Number(action.product.price),
         unit: action.product.unit || '1 Unit',
-        imageUrl: '',
+        imageUrl: action.product.imageUrl || '',
         inStock: action.product.inStock !== false,
         category: action.product.category || 'General'
       };
       next.products = [newProd, ...next.products];
-    } else if (action.type === 'update_product') {
+    } else if (action.type === 'update_product' && action.storeSlug === next.slug) {
       next.products = next.products.map((p) =>
         p.id === action.productId ? { ...p, ...action.patch } : p
       );
-    } else if (action.type === 'delete_product') {
+    } else if (action.type === 'delete_product' && action.storeSlug === next.slug) {
       next.products = next.products.filter((p) => p.id !== action.productId);
     }
   }
@@ -267,12 +563,10 @@ export function applyAssistantActions(store: Store, actions: StoreAssistantActio
 
 function findBestMatchingProduct(text: string, products: Product[]): Product | undefined {
   const lower = text.toLowerCase();
-  // Exact substring match first (longest product name first)
   const sorted = [...products].sort((a, b) => b.name.length - a.name.length);
   const direct = sorted.find((p) => lower.includes(p.name.toLowerCase()));
   if (direct) return direct;
 
-  // Token overlap fallback ("tote bag" -> "Stride Tote Bag")
   let bestProd: Product | undefined;
   let bestScore = 0;
   for (const p of products) {
@@ -289,242 +583,298 @@ function findBestMatchingProduct(text: string, products: Product[]): Product | u
   return bestScore > 0 ? bestProd : undefined;
 }
 
+function inferThemeFromText(text: string): TemplateId {
+  const lower = text.toLowerCase();
+  if (/cake|bake|bakery|brownie|cupcake|dessert|pastry|sweet tooth/.test(lower)) return 'bakery-fresh';
+  if (/pickle|masala|spice|chips|snack|heritage|malabar|food|kitchen/.test(lower)) return 'kerala-heritage';
+  if (/saree|kurti|dress|abaya|fashion|boutique|skincare|serum|organic/.test(lower)) return 'boutique-elegance';
+  if (/jewel|jhumka|bangle|earring|necklace|gold|zari/.test(lower)) return 'jewel-luxe';
+  if (/paint|canvas|art|portrait|gallery|mural/.test(lower)) return 'artisan-gallery';
+  return 'modern-minimal';
+}
+
 /**
- * Deterministic built-in natural-language command parser ($0 API cost fallback)
- * so sellers can test voice & text store edits out of the box even before configuring Gemini/Groq keys.
+ * Unified local fallback parser ($0 cost) supporting Q&A stats, links, create SOP, edits, photo change & store delete.
  */
-export function parseCommandLocally(rawMessage: string, store: Store): AssistantResponsePayload {
-  const message = rawMessage.trim();
-  const lower = message.toLowerCase();
-  const actions: StoreAssistantAction[] = [];
+export function runLocalCopilotFallback(opts: {
+  message: string;
+  stores: Store[];
+  activeStoreSlug?: string;
+  draftState: CreateDraftState;
+  origin: string;
+}): AssistantResponsePayload {
+  const { message, stores, activeStoreSlug, draftState, origin } = opts;
+  const trimmed = message.trim();
+  const lower = trimmed.toLowerCase();
 
-  if (!message || /\b(help|what can you do|guide|teach|how|commands?)\b/.test(lower)) {
-    return {
-      mode: 'built-in',
-      reply:
-        'I can edit your store by voice or text! Try saying: "Add Belgian Chocolate Brownie 500gm for 350", "Change Stride Tote Bag price to 199", "Mark [item] sold out", "Change theme to Sweet Tooth Studio", "Change language to Malayalam", or "Change WhatsApp number to 919876543210".',
-      actions: []
-    };
-  }
+  const currentStore =
+    (activeStoreSlug && stores.find((s) => s.slug === activeStoreSlug)) || stores[0];
 
-  // 1. Theme change
-  if (/\b(theme|template|style|look|design)\b/.test(lower)) {
-    const themeAliases: Array<[RegExp, TemplateId]> = [
-      [/bakery|sweet tooth|cake|pink|dessert/, 'bakery-fresh'],
-      [/heritage|kerala|malabar|spice|pickle|amber/, 'kerala-heritage'],
-      [/boutique|elegance|fashion|rose|saree|skincare|organic/, 'boutique-elegance'],
-      [/jewel|gold|zari|bridal/, 'jewel-luxe'],
-      [/artisan|gallery|paint|art|indigo/, 'artisan-gallery'],
-      [/modern|minimal|emerald|clean|bag/, 'modern-minimal']
-    ];
-    for (const [rx, tplId] of themeAliases) {
-      if (rx.test(lower)) {
-        const tpl = TEMPLATES[tplId];
-        actions.push({
-          type: 'update_store',
-          summary: `Switch website theme to "${tpl.name}"`,
-          patch: { templateId: tplId }
-        });
-        return {
-          mode: 'built-in',
-          reply: `Got it! Ready to switch your storefront theme to ${tpl.name}. Tap Apply & Save to update your live site.`,
-          actions
-        };
-      }
-    }
-  }
-
-  // 2. Store default language
-  if (/\b(language|locale)\b/.test(lower)) {
-    const langMap: Array<[RegExp, SupportedLanguage, string]> = [
-      [/malayalam|മലയാളം/, 'ml', 'Malayalam (മലയാളം)'],
-      [/hindi|हिन्दी/, 'hi', 'Hindi (हिन्दी)'],
-      [/arabic|العربية/, 'ar', 'Arabic (العربية)'],
-      [/english/, 'en', 'English']
-    ];
-    for (const [rx, code, label] of langMap) {
-      if (rx.test(lower)) {
-        actions.push({
-          type: 'update_store',
-          summary: `Set storefront language to ${label}`,
-          patch: { locale: code }
-        });
-        return {
-          mode: 'built-in',
-          reply: `Ready to change your store default language to ${label}.`,
-          actions
-        };
-      }
-    }
-  }
-
-  // 3. Currency / Country
-  const currMatch = lower.match(/\b(inr|aed|sar|usd|gbp|eur|omr|qar|kwd|bhd|sgd)\b/i);
-  if (currMatch && /\b(currency|country|price|to|use)\b/.test(lower)) {
-    const code = currMatch[1].toUpperCase();
-    const matchedCountry = COUNTRIES.find((c) => c.currency === code);
-    actions.push({
-      type: 'update_store',
-      summary: `Update currency to ${code}`,
-      patch: {
-        currency: code,
-        ...(matchedCountry ? { country: matchedCountry.code } : {})
-      }
-    });
-    return {
-      mode: 'built-in',
-      reply: `Prepared currency update to ${code}.`,
-      actions
-    };
-  }
-
-  // 4. WhatsApp number update
-  if (/\b(whatsapp|phone|number|contact)\b/.test(lower)) {
-    const digits = message.replace(/[^0-9]/g, '');
-    if (digits.length >= 8) {
-      actions.push({
-        type: 'update_store',
-        summary: `Update WhatsApp number to +${digits}`,
-        patch: { whatsappNumber: digits }
-      });
+  // 1. Q&A: Product count
+  if (/\bhow\s+many\s+(?:products|items|stores)\b|\btotal\s+products\b|\bmy\s+products\b/.test(lower)) {
+    if (stores.length === 0) {
       return {
         mode: 'built-in',
-        reply: `Prepared WhatsApp number update to +${digits}.`,
-        actions
+        reply: 'You don’t have a live store yet! Would you like me to help you set up your first store right now?',
+        actions: [],
+        draftState
       };
     }
-  }
-
-  // 5. Store name / tagline
-  const nameMatch = message.match(/(?:change|rename|set|update)\s+(?:my\s+)?store\s+name\s+(?:to|as)\s+["']?(.+?)["']?$/i);
-  if (nameMatch?.[1]) {
-    const nextName = nameMatch[1].trim();
-    actions.push({
-      type: 'update_store',
-      summary: `Rename store to "${nextName}"`,
-      patch: { name: nextName }
-    });
+    const breakdown = stores
+      .map((s) => `${s.name} (${(s.products || []).length} items)`)
+      .join(', ');
+    const total = stores.reduce((sum, s) => sum + (s.products || []).length, 0);
     return {
       mode: 'built-in',
-      reply: `Prepared to rename your store to "${nextName}".`,
-      actions
+      reply: `You currently have ${total} product${total === 1 ? '' : 's'} across ${stores.length} store${
+        stores.length === 1 ? '' : 's'
+      }: ${breakdown}. Would you like to add or edit any item?`,
+      actions: [],
+      draftState
     };
   }
 
-  const taglineMatch = message.match(/(?:change|set|update)\s+(?:my\s+)?(?:store\s+)?tagline\s+(?:to|as)\s+["']?(.+?)["']?$/i);
-  if (taglineMatch?.[1]) {
-    const nextTagline = taglineMatch[1].trim();
-    actions.push({
-      type: 'update_store',
-      summary: `Update tagline to "${nextTagline}"`,
-      patch: { tagline: nextTagline }
-    });
+  // 2. Q&A: Store link
+  if (/\b(?:store|website|web|shop)\s*link\b|\bmy\s+link\b|\burl\b|\bshare\b/.test(lower)) {
+    if (stores.length === 0) {
+      return {
+        mode: 'built-in',
+        reply: 'Once we create your store, I will give you your permanent link! Tell me your shop name to start.',
+        actions: [],
+        draftState
+      };
+    }
+    const links = stores.map((s) => `${s.name}: ${origin}/store/${s.slug}`).join('\n');
     return {
       mode: 'built-in',
-      reply: `Prepared new tagline: "${nextTagline}".`,
-      actions
+      reply: `Here ${stores.length === 1 ? 'is your live store link' : 'are your live store links'}:\n${links}`,
+      actions: [],
+      draftState
     };
   }
 
-  // 6. Add new product ("add chocolate brownie 500gm 350" / "add honey cake for ₹850")
-  if (/^\s*(?:add|create|new)\b/i.test(lower)) {
-    const stripped = message
-      .replace(/^\s*(?:please\s+)?(?:add|create|new)\s+(?:a\s+)?(?:product|item)?\s*/i, '')
-      .trim();
-    const priceMatch = stripped.match(/(?:(?:for|at|price|rs\.?|inr|aed|₹)\s*)?(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|aed|₹)?\s*$/i);
-    if (priceMatch) {
-      const price = Number(priceMatch[1]);
-      let itemText = stripped.slice(0, priceMatch.index).trim();
-      let unit = '1 Unit';
-      const unitMatch = itemText.match(/\b(\d+\s*(?:gm|g|kg|ml|l|pcs?|pieces?|box|pack|unit|units))\b/i);
-      if (unitMatch) {
-        unit = unitMatch[1].trim();
-        itemText = itemText.replace(unitMatch[0], '').replace(/\s+/g, ' ').trim();
-      }
-      if (itemText && price > 0) {
-        actions.push({
-          type: 'add_product',
-          summary: `Add product "${itemText}" (${unit}) at ${store.currency || 'INR'} ${price}`,
-          product: {
-            name: itemText,
-            price,
-            unit,
-            category: 'General',
-            inStock: true
+  // 3. Delete Store request
+  if (/\b(delete|remove|close)\b.*\bstore\b|\bdelete\b/.test(lower) && stores.length > 0) {
+    const matchedStore =
+      stores.find((s) => lower.includes(s.name.toLowerCase()) || lower.includes(s.slug.toLowerCase())) ||
+      ( /\bstore\b/.test(lower) ? currentStore : undefined );
+    if (matchedStore && /\bstore\b/.test(lower)) {
+      return {
+        mode: 'built-in',
+        reply: `Please confirm below if you want to permanently delete "${matchedStore.name}". This cannot be undone.`,
+        actions: [
+          {
+            type: 'delete_store',
+            storeId: matchedStore.id,
+            storeSlug: matchedStore.slug,
+            storeName: matchedStore.name,
+            productCount: (matchedStore.products || []).length,
+            summary: `Delete "${matchedStore.name}" (/store/${matchedStore.slug})`
           }
-        });
-        return {
-          mode: 'built-in',
-          reply: `Ready to add "${itemText}" (${unit}) for ${price}. Tap Apply & Save to publish it to your catalog.`,
-          actions
-        };
-      }
+        ],
+        draftState
+      };
     }
   }
 
-  // 7. Match existing product for stock / price / delete
-  const matched = findBestMatchingProduct(message, store.products || []);
-  if (matched) {
-    if (/\b(delete|remove)\b/.test(lower)) {
-      actions.push({
-        type: 'delete_product',
-        productId: matched.id,
-        productName: matched.name,
-        summary: `Delete product "${matched.name}"`
+  // 4. Create new store questionnaire
+  const isOnboardingActive =
+    Boolean(draftState.name || draftState.whatsappNumber || draftState.products.length > 0) &&
+    !draftState.readyToLaunch;
+  if (isOnboardingActive || /\b(create|new|setup|start|open|build)\b.*\b(store|shop|bakery|website)\b/.test(lower)) {
+    const next: CreateDraftState = {
+      ...draftState,
+      products: (draftState.products || []).map((p) => ({ ...p }))
+    };
+
+    const wantsFinish =
+      /\b(no\s*more|done|launch|publish|finish|ready)\b|^no$/i.test(lower) &&
+      Boolean(next.name && next.whatsappNumber && next.products.length > 0);
+    if (wantsFinish) {
+      return sanitizeUnifiedCopilotOutput({
+        stores,
+        activeStoreSlug,
+        draftState: next,
+        parsed: {
+          reply: `Wonderful! Everything looks ready for "${next.name}". Click Create & Launch Store below to go live!`,
+          readyToLaunch: true
+        },
+        mode: 'built-in'
       });
-      return {
-        mode: 'built-in',
-        reply: `Prepared to remove "${matched.name}" from your store. Tap Apply & Save to confirm.`,
-        actions
-      };
     }
 
-    if (/\b(sold\s*out|out\s*of\s*stock|unavailable|hide)\b/.test(lower)) {
-      actions.push({
-        type: 'update_product',
-        productId: matched.id,
-        productName: matched.name,
-        summary: `Mark "${matched.name}" as Sold Out`,
-        patch: { inStock: false }
-      });
-      return {
-        mode: 'built-in',
-        reply: `Got it — marking "${matched.name}" as Sold Out.`,
-        actions
-      };
+    const phoneMatch = trimmed.match(/\+?\d[\d\s-]{8,16}\d/);
+    const patch: Record<string, unknown> = {};
+    if (phoneMatch) {
+      const digits = phoneMatch[0].replace(/\D/g, '');
+      if (digits.length >= 10 && digits.length <= 15) patch.whatsappNumber = digits;
     }
 
-    if (/\b(in\s*stock|available|restock|enable)\b/.test(lower)) {
-      actions.push({
-        type: 'update_product',
-        productId: matched.id,
-        productName: matched.name,
-        summary: `Mark "${matched.name}" as In Stock`,
-        patch: { inStock: true }
-      });
-      return {
-        mode: 'built-in',
-        reply: `Got it — marking "${matched.name}" as In Stock again.`,
-        actions
-      };
+    const namedMatch = trimmed.match(
+      /(?:store\s*name|shop\s*name|bakery\s*name|called|named)\s*[:=-]?\s*["']?([^,\n.!?]+?)["']?(?:,|\n|whatsapp|phone|selling|items?|products?|$)/i
+    );
+    if (namedMatch?.[1]) {
+      patch.name = namedMatch[1].trim();
+    } else if (
+      isOnboardingActive &&
+      !next.name &&
+      !phoneMatch &&
+      !/\d{2,}/.test(trimmed) &&
+      trimmed.length >= 2
+    ) {
+      patch.name = trimmed;
     }
 
-    const priceNum = message.match(/(?:to|at|price|rs\.?|₹)\s*(\d+(?:\.\d+)?)/i) || message.match(/\b(\d+(?:\.\d+)?)\b/);
-    if (priceNum && /\b(price|rate|cost|change|set|update|make)\b/.test(lower)) {
-      const nextPrice = Number(priceNum[1]);
-      if (nextPrice > 0) {
-        actions.push({
-          type: 'update_product',
-          productId: matched.id,
-          productName: matched.name,
-          summary: `Update "${matched.name}" price: ${matched.price} → ${nextPrice}`,
-          patch: { price: nextPrice }
-        });
+    if (next.name || patch.name) {
+      patch.templateId = inferThemeFromText(`${next.name || ''} ${patch.name || ''} ${trimmed}`);
+    }
+
+    const added: Array<{ name: string; price: number; unit: string }> = [];
+    const textWithoutPhone = phoneMatch ? trimmed.replace(phoneMatch[0], '') : trimmed;
+    for (const seg of textWithoutPhone.split(/[,;\n]+/)) {
+      const cleaned = seg.replace(/^(?:items?|products?|selling|add|yes[,!]?\s*)\s*/i, '').trim();
+      if (!cleaned || /^(?:store|shop|whatsapp|phone)\b/i.test(cleaned)) continue;
+      const m = cleaned.match(/^(.+?)\s+(?:for|at|rs\.?|inr|aed|₹|-|:)?\s*(\d{2,6}(?:\.\d+)?)\s*(?:rs\.?|inr|aed|₹)?$/i);
+      if (m?.[1] && Number(m[2]) > 0) {
+        added.push({ name: m[1].trim(), price: Number(m[2]), unit: '1 Unit' });
+      }
+    }
+
+    const res = sanitizeUnifiedCopilotOutput({
+      stores,
+      activeStoreSlug,
+      draftState: next,
+      parsed: { draftPatch: patch, addDraftProducts: added },
+      mode: 'built-in'
+    });
+    const d = res.draftState!;
+    if (!d.name) res.reply = 'I would love to help set that up! What would you like to name your store?';
+    else if (!d.whatsappNumber)
+      res.reply = `"${d.name}" sounds great! What is your business WhatsApp number (including country code like 91 or 971)?`;
+    else if (d.products.length === 0)
+      res.reply = `Got it! Now tell me your first product with its price (for example, Chocolate Cake 850).`;
+    else if (res.photoPrompt)
+      res.reply = `Nice, I added ${res.photoPrompt.productName}! Would you like to upload a photo for it or let me generate one with AI?`;
+    else
+      res.reply = `All noted for "${d.name}". Do you have any other product to upload, or are you ready to launch?`;
+
+    return res;
+  }
+
+  // 5. Existing store edits & photo change
+  if (currentStore) {
+    if (/\b(photo|image|picture|pic)\b/.test(lower)) {
+      const matched = findBestMatchingProduct(trimmed, currentStore.products || []);
+      if (matched) {
         return {
           mode: 'built-in',
-          reply: `Ready to update "${matched.name}" price from ${matched.price} to ${nextPrice}.`,
-          actions
+          reply: `Of course! Choose Upload Photo or Generate AI Photo below to update "${matched.name}".`,
+          actions: [],
+          draftState,
+          photoPrompt: {
+            targetType: 'existing_store',
+            storeSlug: currentStore.slug,
+            productId: matched.id,
+            productName: matched.name,
+            category: matched.category
+          }
         };
+      }
+    }
+
+    if (/^\s*(?:add|new)\b/i.test(lower)) {
+      const stripped = trimmed.replace(/^\s*(?:please\s+)?(?:add|new)\s+(?:product|item)?\s*/i, '').trim();
+      const priceMatch = stripped.match(/(?:(?:for|at|price|rs\.?|inr|aed|₹)\s*)?(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|aed|₹)?\s*$/i);
+      if (priceMatch) {
+        const price = Number(priceMatch[1]);
+        const itemText = stripped.slice(0, priceMatch.index).trim();
+        if (itemText && price > 0) {
+          return sanitizeUnifiedCopilotOutput({
+            stores,
+            activeStoreSlug: currentStore.slug,
+            draftState,
+            parsed: {
+              reply: `I prepared adding "${itemText}" for ${price}! Would you also like to add or generate a photo for it?`,
+              actions: [
+                {
+                  type: 'add_product',
+                  storeSlug: currentStore.slug,
+                  storeName: currentStore.name,
+                  summary: `Add "${itemText}" (${currentStore.currency || 'INR'} ${price}) to ${currentStore.name}`,
+                  product: { name: itemText, price, unit: '1 Unit', category: 'General', inStock: true }
+                }
+              ],
+              askPhotoForProduct: {
+                targetType: 'existing_store',
+                storeSlug: currentStore.slug,
+                productName: itemText
+              }
+            },
+            mode: 'built-in'
+          });
+        }
+      }
+    }
+
+    const matched = findBestMatchingProduct(trimmed, currentStore.products || []);
+    if (matched) {
+      if (/\b(sold\s*out|out\s*of\s*stock|unavailable)\b/.test(lower)) {
+        return {
+          mode: 'built-in',
+          reply: `Ready to mark "${matched.name}" as Sold Out. Click Apply & Save below — anything else to update?`,
+          actions: [
+            {
+              type: 'update_product',
+              storeSlug: currentStore.slug,
+              storeName: currentStore.name,
+              productId: matched.id,
+              productName: matched.name,
+              summary: `Mark "${matched.name}" Sold Out`,
+              patch: { inStock: false }
+            }
+          ],
+          draftState
+        };
+      }
+      if (/\b(in\s*stock|available|restock)\b/.test(lower)) {
+        return {
+          mode: 'built-in',
+          reply: `Ready to mark "${matched.name}" back In Stock. Anything else?`,
+          actions: [
+            {
+              type: 'update_product',
+              storeSlug: currentStore.slug,
+              storeName: currentStore.name,
+              productId: matched.id,
+              productName: matched.name,
+              summary: `Mark "${matched.name}" In Stock`,
+              patch: { inStock: true }
+            }
+          ],
+          draftState
+        };
+      }
+      const priceNum = trimmed.match(/(?:to|at|price|rs\.?|₹)\s*(\d+(?:\.\d+)?)/i) || trimmed.match(/\b(\d+(?:\.\d+)?)\b/);
+      if (priceNum && /\b(price|rate|cost|change|set|update|make)\b/.test(lower)) {
+        const nextPrice = Number(priceNum[1]);
+        if (nextPrice > 0) {
+          return {
+            mode: 'built-in',
+            reply: `I'll update "${matched.name}" price from ${matched.price} to ${nextPrice}. Click Apply & Save below!`,
+            actions: [
+              {
+                type: 'update_product',
+                storeSlug: currentStore.slug,
+                storeName: currentStore.name,
+                productId: matched.id,
+                productName: matched.name,
+                summary: `Update "${matched.name}" price: ${matched.price} → ${nextPrice}`,
+                patch: { price: nextPrice }
+              }
+            ],
+            draftState
+          };
+        }
       }
     }
   }
@@ -532,11 +882,8 @@ export function parseCommandLocally(rawMessage: string, store: Store): Assistant
   return {
     mode: 'built-in',
     reply:
-      'I couldn\'t match that exact command with the built-in parser yet. Try a phrasing like "Add Truffle Cake 500gm 650", "Change [product name] price to 299", "Mark [product name] sold out", or "Change theme to Bakery Fresh" — or add a free Google Gemini / Groq key above for full conversational understanding in any language!',
-    actions: []
+      'I’m here to help with anything on your store — asking how many items you have, sharing your store link, adding/editing products or photos, creating a new store, or removing an old one. What would you like to do?',
+    actions: [],
+    draftState
   };
-}
-
-export function getCurrencyHint(country: string): string {
-  return getCurrencyForCountry(country);
 }

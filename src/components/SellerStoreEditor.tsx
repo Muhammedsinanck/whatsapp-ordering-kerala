@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { Store, Product, TemplateId } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import ShareStoreModal from '@/components/ShareStoreModal';
-import StoreVoiceAssistant from '@/components/StoreVoiceAssistant';
 import { formatPrice } from '@/lib/commerce';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
@@ -301,15 +300,6 @@ export default function SellerStoreEditor({
           </a>
         </div>
       </div>
-
-      {/* Voice & AI Assistant Prototype */}
-      <StoreVoiceAssistant
-        store={store}
-        lang={lang}
-        onChangeStore={onChangeStore}
-        onSaveStore={onSaveStore}
-        saving={saving}
-      />
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto no-scrollbar pb-1">

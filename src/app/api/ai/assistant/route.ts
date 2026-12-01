@@ -1,40 +1,87 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAllStores, getStoresByOwner, getUserByEmail } from '@/lib/db';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
 import {
-  buildStoreSystemPrompt,
-  parseCommandLocally,
-  sanitizeAssistantActions
+  buildSellerCopilotPrompt,
+  runLocalCopilotFallback,
+  sanitizeUnifiedCopilotOutput,
+  type CreateDraftState
 } from '@/lib/store-assistant';
-import type { Store } from '@/types';
 
-async function callGeminiFlash(apiKey: string, systemPrompt: string, message: string) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: 'user', parts: [{ text: message }] }],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingBudget: 0 }
-      }
-    })
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  return JSON.parse(rawText) as { reply?: string; actions?: unknown };
+interface HistoryTurn {
+  role: 'user' | 'assistant';
+  text: string;
 }
 
-async function callGroqLlama(apiKey: string, systemPrompt: string, message: string) {
+export async function GET(request: NextRequest) {
+  const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  return NextResponse.json({
+    configured: {
+      gemini: Boolean(process.env.GEMINI_API_KEY),
+      groq: Boolean(process.env.GROQ_API_KEY),
+      cloudflareImages: Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)
+    }
+  });
+}
+
+const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+
+async function callGeminiText(
+  apiKey: string,
+  systemPrompt: string,
+  history: HistoryTurn[],
+  message: string
+): Promise<Record<string, unknown>> {
+  const contents = [
+    ...history.slice(-8).map((h) => ({
+      role: h.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: h.text }]
+    })),
+    { role: 'user', parts: [{ text: message }] }
+  ];
+
+  let lastError = 'Gemini API request failed.';
+  for (const model of GEMINI_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: {
+          temperature: 0.3,
+          responseMimeType: 'application/json'
+        }
+      })
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      return JSON.parse(rawText) as Record<string, unknown>;
+    }
+
+    const errText = await res.text();
+    lastError = `Gemini (${model}, ${res.status}): ${errText.slice(0, 200)}`;
+    if (![404, 429, 503].includes(res.status)) {
+      throw new Error(lastError);
+    }
+  }
+
+  throw new Error(lastError);
+}
+
+async function callGroqText(
+  apiKey: string,
+  systemPrompt: string,
+  history: HistoryTurn[],
+  message: string
+): Promise<Record<string, unknown>> {
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -43,10 +90,11 @@ async function callGroqLlama(apiKey: string, systemPrompt: string, message: stri
     },
     body: JSON.stringify({
       model: 'llama-3.3-70b-versatile',
-      temperature: 0.2,
+      temperature: 0.3,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
+        ...history.slice(-8).map((h) => ({ role: h.role, content: h.text })),
         { role: 'user', content: message }
       ]
     })
@@ -54,72 +102,58 @@ async function callGroqLlama(apiKey: string, systemPrompt: string, message: stri
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Groq API error (${res.status}): ${errText.slice(0, 200)}`);
+    throw new Error(`Groq API error (${res.status}): ${errText.slice(0, 220)}`);
   }
 
   const data = await res.json();
   const rawText = data?.choices?.[0]?.message?.content || '{}';
-  return JSON.parse(rawText) as { reply?: string; actions?: unknown };
-}
-
-async function transcribeWithGroqWhisper(apiKey: string, audioBase64: string, mimeType = 'audio/webm') {
-  const cleanBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
-  const buffer = Buffer.from(cleanBase64, 'base64');
-  const ext = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-  const form = new FormData();
-  form.append('file', new Blob([buffer], { type: mimeType }), `voice.${ext}`);
-  form.append('model', 'whisper-large-v3-turbo');
-
-  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}` },
-    body: form
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Groq Whisper error (${res.status}): ${errText.slice(0, 200)}`);
-  }
-
-  const data = (await res.json()) as { text?: string };
-  return (data.text || '').trim();
+  return JSON.parse(rawText) as Record<string, unknown>;
 }
 
 export async function POST(request: NextRequest) {
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
-    return NextResponse.json({ error: 'Sign in required to use the Store Assistant.' }, { status: 401 });
+    return NextResponse.json({ error: 'Sign in required to use the Seller Assistant.' }, { status: 401 });
   }
 
   try {
     const body = (await request.json()) as {
       message?: string;
-      store?: Store;
+      history?: HistoryTurn[];
+      activeStoreSlug?: string;
+      draftState?: CreateDraftState;
       provider?: 'auto' | 'gemini' | 'groq' | 'built-in';
       customApiKey?: string;
-      audioBase64?: string;
-      audioMimeType?: string;
     };
 
-    const store = body.store;
-    if (!store || !store.id) {
-      return NextResponse.json({ error: 'Store context is required.' }, { status: 400 });
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!message) {
+      return NextResponse.json({ error: 'Type a message first.' }, { status: 400 });
     }
 
-    const canAccess =
-      store.ownerEmail.toLowerCase() === session.email.toLowerCase() ||
-      (session.role === 'admin' && isAdminEmail(session.email));
-    if (!canAccess) {
-      return NextResponse.json({ error: 'Unauthorized for this store.' }, { status: 403 });
-    }
+    const history = Array.isArray(body.history)
+      ? body.history.filter((h) => h && typeof h.text === 'string' && (h.role === 'user' || h.role === 'assistant'))
+      : [];
+
+    const isAdmin = session.role === 'admin' && isAdminEmail(session.email);
+    const stores = isAdmin
+      ? (await getAllStores()).filter((s) => !s.closed)
+      : await getStoresByOwner(session.email);
+
+    const user = await getUserByEmail(session.email);
+    const draftState: CreateDraftState = body.draftState || { products: [] };
+    const proto = request.headers.get('x-forwarded-proto') || 'http';
+    const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
+    const origin = `${proto}://${host}`;
 
     const provider = body.provider || 'auto';
     const customKey = typeof body.customApiKey === 'string' ? body.customApiKey.trim() : '';
+    const isGeminiCustomKey = customKey.startsWith('AIza') || customKey.startsWith('AQ.');
 
     const geminiKey =
       provider === 'gemini' && customKey
         ? customKey
-        : provider === 'auto' && customKey.startsWith('AIza')
+        : provider === 'auto' && isGeminiCustomKey
         ? customKey
         : process.env.GEMINI_API_KEY || '';
 
@@ -130,59 +164,50 @@ export async function POST(request: NextRequest) {
         ? customKey
         : process.env.GROQ_API_KEY || '';
 
-    let userMessage = typeof body.message === 'string' ? body.message.trim() : '';
-    let transcript: string | undefined;
+    if (provider !== 'built-in') {
+      const systemPrompt = buildSellerCopilotPrompt({
+        stores,
+        activeStoreSlug: body.activeStoreSlug,
+        draftState,
+        origin,
+        sellerName: user?.name || session.email.split('@')[0]
+      });
 
-    if (!userMessage && body.audioBase64) {
-      if (!groqKey) {
+      let llmParsed: Record<string, unknown> | null = null;
+      let llmMode: 'groq' | 'gemini' | null = null;
+
+      if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey) {
+        llmParsed = await callGroqText(groqKey, systemPrompt, history, message);
+        llmMode = 'groq';
+      } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
+        llmParsed = await callGeminiText(geminiKey, systemPrompt, history, message);
+        llmMode = 'gemini';
+      }
+
+      if (llmParsed && llmMode) {
         return NextResponse.json(
-          {
-            error:
-              'Voice file transcription requires a free Groq API key (Whisper), or use the built-in browser Mic button.'
-          },
-          { status: 400 }
+          sanitizeUnifiedCopilotOutput({
+            stores,
+            activeStoreSlug: body.activeStoreSlug,
+            draftState,
+            parsed: llmParsed,
+            mode: llmMode
+          })
         );
       }
-      transcript = await transcribeWithGroqWhisper(groqKey, body.audioBase64, body.audioMimeType);
-      userMessage = transcript;
     }
 
-    if (!userMessage) {
-      return NextResponse.json({ error: 'Speak or type a command first.' }, { status: 400 });
-    }
-
-    if (provider !== 'built-in') {
-      const systemPrompt = buildStoreSystemPrompt(store);
-
-      if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
-        const parsed = await callGeminiFlash(geminiKey, systemPrompt, userMessage);
-        return NextResponse.json({
-          mode: 'gemini',
-          transcript,
-          reply: parsed.reply || 'Done! Review the proposed change below.',
-          actions: sanitizeAssistantActions(store, parsed.actions)
-        });
-      }
-
-      if ((provider === 'groq' || provider === 'auto') && groqKey) {
-        const parsed = await callGroqLlama(groqKey, systemPrompt, userMessage);
-        return NextResponse.json({
-          mode: 'groq',
-          transcript,
-          reply: parsed.reply || 'Done! Review the proposed change below.',
-          actions: sanitizeAssistantActions(store, parsed.actions)
-        });
-      }
-    }
-
-    // Fallback: Built-in Zero-Cost Parser (works with no external API key)
-    const localResult = parseCommandLocally(userMessage, store);
-    return NextResponse.json({
-      ...localResult,
-      transcript
-    });
+    return NextResponse.json(
+      runLocalCopilotFallback({
+        message,
+        stores,
+        activeStoreSlug: body.activeStoreSlug,
+        draftState,
+        origin
+      })
+    );
   } catch (error) {
-    console.error('Store assistant error:', error);
+    console.error('Seller copilot error:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Assistant request failed.' },
       { status: 500 }

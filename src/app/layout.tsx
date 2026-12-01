@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import GlobalSellerChatbot from '@/components/GlobalSellerChatbot';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -15,6 +16,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="min-h-screen flex flex-col antialiased">
         {children}
+        <GlobalSellerChatbot />
       </body>
     </html>
   );

@@ -143,6 +143,20 @@ export default function AdminPage() {
     void init();
   }, []);
 
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('kadalink-active-store', { detail: { slug: editingStore?.slug } })
+    );
+  }, [editingStore?.slug]);
+
+  useEffect(() => {
+    const onStoresChanged = () => {
+      if (isAuthorized) void fetchAdminData();
+    };
+    window.addEventListener('kadalink-stores-changed', onStoresChanged);
+    return () => window.removeEventListener('kadalink-stores-changed', onStoresChanged);
+  }, [isAuthorized]);
+
   const openEditStore = (store: Store) => {
     setEditingStore({
       ...store,
