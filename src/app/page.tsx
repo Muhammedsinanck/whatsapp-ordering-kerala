@@ -208,9 +208,6 @@ export default function HomePage() {
             <a href="#demo-stores" className="hover:text-emerald-700 transition-colors">
               {t.exploreDemos}
             </a>
-            <a href="#templates" className="hover:text-emerald-700 transition-colors">
-              {t.templates}
-            </a>
             <Link href="/login" className="hover:text-emerald-700 transition-colors">
               {t.sellerLogin}
             </Link>

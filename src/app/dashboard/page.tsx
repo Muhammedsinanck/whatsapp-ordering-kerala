@@ -8,6 +8,7 @@ import { TEMPLATES } from '@/lib/templates';
 import GoogleSignInModal from '@/components/GoogleSignInModal';
 import ShareStoreModal from '@/components/ShareStoreModal';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
+import UserProfileMenu from '@/components/UserProfileMenu';
 import { formatPrice } from '@/lib/commerce';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
@@ -348,26 +349,14 @@ export default function DashboardPage() {
             </Link>
             <div className="flex items-center gap-2 text-xs sm:text-sm shrink-0">
               <LanguageSwitcher />
-              {isPlatformAdmin(user) && (
-                <Link
-                  href="/admin"
-                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 text-rose-700 rounded-xl border border-rose-200 text-xs font-bold"
-                >
-                  <Shield className="w-3.5 h-3.5" />
-                  <span>Admin</span>
-                </Link>
-              )}
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer whitespace-nowrap"
-                onClick={async () => {
+              <UserProfileMenu
+                user={user}
+                lang={lang}
+                onLogout={async () => {
                   await clearStoredUser();
                   router.push('/');
                 }}
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{d.signOut}</span>
-              </button>
+              />
             </div>
           </div>
         </header>
@@ -563,23 +552,16 @@ export default function DashboardPage() {
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </a>
 
-            <div className="hidden sm:flex ps-2 border-s border-slate-200 items-center gap-2">
-              <img
-                src={user.avatar}
-                alt={user.name}
-                className="w-8 h-8 rounded-full object-cover border border-slate-200"
-              />
-              <button
-                onClick={() => {
-                  void clearStoredUser().then(() => router.push('/'));
-                }}
-                title={d.signOut}
-                aria-label={d.signOut}
-                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </div>
+            {/* Profile Icon Menu (Always visible on mobile & desktop) */}
+            <UserProfileMenu
+              user={user}
+              lang={lang}
+              onOpenStores={() => setCurrentStore(null)}
+              onLogout={async () => {
+                await clearStoredUser();
+                router.push('/');
+              }}
+            />
           </div>
         </div>
 
@@ -593,31 +575,9 @@ export default function DashboardPage() {
             >
               <span>← {d.seeYourStores}</span>
             </button>
-            <span className="text-slate-600 font-semibold truncate max-w-[140px]">
+            <span className="text-slate-600 font-semibold truncate max-w-[160px]">
               {currentStore.name}
             </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isPlatformAdmin(user) && (
-              <Link
-                href="/admin"
-                className="inline-flex items-center gap-1 px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg whitespace-nowrap"
-              >
-                <Shield className="w-3 h-3" />
-                <span>Admin</span>
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                void clearStoredUser().then(() => router.push('/'));
-              }}
-              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-200 text-slate-600 rounded-lg cursor-pointer whitespace-nowrap"
-            >
-              <LogOut className="w-3 h-3" />
-              <span>{d.signOut}</span>
-            </button>
           </div>
         </div>
       </header>

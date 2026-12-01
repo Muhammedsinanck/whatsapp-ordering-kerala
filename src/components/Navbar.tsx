@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { clearStoredUser, isPlatformAdmin } from '@/lib/auth';
+import { clearStoredUser } from '@/lib/auth';
 import { GoogleUser } from '@/types';
 import GoogleSignInModal from './GoogleSignInModal';
 import LanguageSwitcher from './LanguageSwitcher';
-import { Store, LogOut, ArrowRight, MessageCircle, Shield } from 'lucide-react';
+import UserProfileMenu from './UserProfileMenu';
+import { Store, ArrowRight, MessageCircle, UserCircle2 } from 'lucide-react';
 import { getClientLanguage, TRANSLATIONS, SupportedLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 
@@ -38,11 +39,10 @@ export default function Navbar() {
     };
   }, []);
 
-  const handleLogout = () => {
-    clearStoredUser();
+  const handleLogout = async () => {
+    await clearStoredUser();
   };
 
-  const isAdmin = isPlatformAdmin(user);
   const isRtl = lang === 'ar';
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
   const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
@@ -78,28 +78,14 @@ export default function Navbar() {
             <Link href="/#how-it-works" className="hover:text-emerald-600 transition-colors whitespace-nowrap">
               {t.howItWorks}
             </Link>
-            <Link href="/#templates" className="hover:text-emerald-600 transition-colors whitespace-nowrap">
-              {t.templates}
-            </Link>
           </nav>
 
           {/* Right Actions */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
-            {/* Self-explanatory Language Switcher (always visible with label + cycling script hints) */}
             <LanguageSwitcher />
 
             {user ? (
               <div className="flex items-center gap-1.5 sm:gap-2">
-                {isAdmin && (
-                  <Link
-                    href="/admin"
-                    className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 text-xs font-bold rounded-xl transition-all"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    <span>Admin</span>
-                  </Link>
-                )}
-
                 <Link
                   href="/onboarding"
                   className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold rounded-xl border border-emerald-200 transition-all whitespace-nowrap"
@@ -109,36 +95,24 @@ export default function Navbar() {
 
                 <Link
                   href="/dashboard"
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-bold rounded-xl shadow-xs transition-all whitespace-nowrap"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all whitespace-nowrap"
                 >
                   <Store className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="sm:hidden max-w-[78px] truncate">{t.myStores}</span>
-                  <span className="hidden sm:inline">{t.seeYourStores}</span>
+                  <span>{t.seeYourStores}</span>
                 </Link>
 
-                <div className="hidden sm:flex items-center gap-1.5 ps-2 border-s border-slate-200">
-                  <img
-                    src={user.avatar}
-                    alt={user.name}
-                    className="w-8 h-8 rounded-full border border-slate-200 object-cover"
-                  />
-                  <button
-                    onClick={handleLogout}
-                    aria-label={d.signOut}
-                    title={d.signOut}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
-                </div>
+                {/* Profile Icon Menu (Always visible on mobile & desktop) */}
+                <UserProfileMenu user={user} lang={lang} onLogout={handleLogout} />
               </div>
             ) : (
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <Link
                   href="/login"
-                  className="inline-flex items-center justify-center px-2.5 sm:px-3.5 py-2 text-slate-700 hover:text-emerald-700 bg-slate-100 sm:bg-transparent hover:bg-slate-100 text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap"
+                  aria-label={t.sellerLogin}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-slate-700 hover:text-emerald-700 bg-slate-100 sm:bg-transparent hover:bg-slate-100 text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap"
                 >
-                  {t.sellerLogin}
+                  <UserCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>{t.sellerLogin}</span>
                 </Link>
                 <Link
                   href="/signup"
@@ -152,7 +126,7 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* Mobile Quick Action & Navigation Bar - Keeps every CTA & link visible & consistent on mobile */}
+        {/* Mobile Quick Action & Navigation Bar */}
         <div className="flex md:hidden items-center gap-2 overflow-x-auto no-scrollbar px-3 py-2 border-t border-slate-100 bg-slate-50/90 text-[11px] font-bold text-slate-700">
           {user ? (
             <>
@@ -162,23 +136,13 @@ export default function Navbar() {
               >
                 <span>{d.newStoreBtn}</span>
               </Link>
-              {isAdmin && (
-                <Link
-                  href="/admin"
-                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap"
-                >
-                  <Shield className="w-3 h-3" />
-                  <span>Admin</span>
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 whitespace-nowrap cursor-pointer"
+              <Link
+                href="/dashboard"
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white font-extrabold whitespace-nowrap"
               >
-                <LogOut className="w-3 h-3" />
-                <span>{d.signOut}</span>
-              </button>
+                <Store className="w-3 h-3 text-emerald-400" />
+                <span>{t.myStores}</span>
+              </Link>
             </>
           ) : (
             <Link
@@ -196,9 +160,6 @@ export default function Navbar() {
           </Link>
           <Link href="/#how-it-works" className="shrink-0 px-2 py-1 rounded-lg hover:bg-slate-200/60 whitespace-nowrap">
             {t.howItWorks}
-          </Link>
-          <Link href="/#templates" className="shrink-0 px-2 py-1 rounded-lg hover:bg-slate-200/60 whitespace-nowrap">
-            {t.templates}
           </Link>
         </div>
       </header>
