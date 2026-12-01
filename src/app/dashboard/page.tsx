@@ -30,6 +30,7 @@ export default function DashboardPage() {
 
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [requestedSlug, setRequestedSlug] = useState('');
 
   const [userStores, setUserStores] = useState<Store[]>([]);
   const [currentStore, setCurrentStore] = useState<Store | null>(null);
@@ -39,12 +40,24 @@ export default function DashboardPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  const loadUserStores = async (email: string) => {
+  const loadUserStores = async (email: string, slugHint?: string, allowAdminFallback = false) => {
     try {
       const res = await fetch(`/api/stores?ownerEmail=${encodeURIComponent(email)}`);
       if (!res.ok) throw new Error('Could not load stores');
       const stores: Store[] = await res.json();
       setUserStores(stores);
+
+      if (slugHint) {
+        let matched = stores.find((s) => s.slug === slugHint);
+        if (!matched && allowAdminFallback) {
+          const adminRes = await fetch('/api/admin/stores', { credentials: 'include' });
+          if (adminRes.ok) {
+            const adminData = await adminRes.json();
+            matched = (adminData.stores as Store[] | undefined)?.find((s) => s.slug === slugHint);
+          }
+        }
+        if (matched) setCurrentStore(matched);
+      }
     } catch (err) {
       console.error('Failed to load stores:', err);
     } finally {
@@ -54,6 +67,10 @@ export default function DashboardPage() {
 
   useEffect(() => {
     async function load() {
+      const targetSlug =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('store') || '' : '';
+      if (targetSlug) setRequestedSlug(targetSlug);
+
       try {
         const profile = await fetch('/api/auth/session').then((response) => response.json());
         setUser(profile.user);
@@ -61,7 +78,7 @@ export default function DashboardPage() {
           setLoading(false);
           return;
         }
-        await loadUserStores(profile.user.email);
+        await loadUserStores(profile.user.email, targetSlug, isPlatformAdmin(profile.user));
       } catch {
         setLoading(false);
       }
@@ -146,10 +163,10 @@ export default function DashboardPage() {
         <GoogleSignInModal
           isOpen={isAuthModalOpen}
           onClose={() => setIsAuthModalOpen(false)}
-          nextPath="/dashboard"
+          nextPath={requestedSlug ? `/dashboard?store=${encodeURIComponent(requestedSlug)}` : '/dashboard'}
           onSuccess={(u) => {
             setUser(u);
-            void loadUserStores(u.email);
+            void loadUserStores(u.email, requestedSlug, isPlatformAdmin(u));
           }}
         />
       </div>

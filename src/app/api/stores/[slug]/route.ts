@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteStore, getStoreBySlug, saveStore, withStoreWrite } from '@/lib/db';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
+import { isAdminEmail } from '@/lib/accounts';
 import { normalizePhone } from '@/lib/commerce';
 import type { Store } from '@/types';
 
 type Context = { params: Promise<{ slug: string }> };
 const missing = () => NextResponse.json({ error: 'Store not found.' }, { status: 404 });
 
-export async function GET(_request: NextRequest, { params }: Context) {
+export async function GET(request: NextRequest, { params }: Context) {
   const store = await getStoreBySlug((await params).slug);
   if (!store || store.closed) return missing();
+  const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
+  const canManage = Boolean(
+    session &&
+      (store.ownerEmail.toLowerCase() === session.email.toLowerCase() ||
+        (session.role === 'admin' && isAdminEmail(session.email)))
+  );
   const { ownerEmail: _owner, ownerAvatar: _avatar, ...publicStore } = store;
-  return NextResponse.json(publicStore);
+  return NextResponse.json({ ...publicStore, canManage });
 }
 
 export async function PUT(request: NextRequest, { params }: Context) {

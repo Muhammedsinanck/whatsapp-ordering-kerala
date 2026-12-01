@@ -13,6 +13,7 @@ export default function StorefrontPage() {
   const slug = params?.slug as string;
 
   const [store, setStore] = useState<Store | null>(null);
+  const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -40,7 +41,7 @@ export default function StorefrontPage() {
         if (!res.ok) throw new Error('Store not found');
         return res.json();
       })
-      .then((data: Store) => {
+      .then((data: Store & { canManage?: boolean }) => {
         if (!active) return;
         let quantities: { id: string; quantity: number; price: number }[] = [];
         try {
@@ -61,6 +62,7 @@ export default function StorefrontPage() {
         readyCart.current = key;
         setCart(restored);
         setStore(data);
+        setCanManage(Boolean(data.canManage));
         setLocale(data.locale || 'en');
         setLoading(false);
       })
@@ -178,6 +180,7 @@ export default function StorefrontPage() {
       isCartOpen={isCartOpen}
       onCloseCart={() => setIsCartOpen(false)}
       testOrder={testOrder}
+      canManage={canManage}
       catalogueNotice={catalogueNotice ? checkout.catalogueChanged : undefined}
     />
   );
