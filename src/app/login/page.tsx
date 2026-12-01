@@ -15,7 +15,8 @@ import {
   ShieldCheck,
   AlertCircle,
   LogOut,
-  Info
+  Info,
+  MessageCircle
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -45,22 +46,34 @@ function LoginContent() {
 
   return (
     <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col justify-between">
-      {/* Header */}
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
-        <Link href="/" className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm font-black text-sm shrink-0">
-            K
-          </div>
-          <div className="min-w-0">
-            <div className="font-extrabold text-slate-900 text-sm sm:text-base truncate">
-              KadaLink <span className="text-emerald-600">{d.merchantPortal}</span>
+      {/* Unified Sticky Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+          <Link href="/" className="flex items-center gap-2 group shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+              <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
             </div>
-            <div className="text-[10px] text-slate-400 -mt-0.5 hidden sm:block">{d.portalSub}</div>
+            <div className="min-w-0">
+              <div className="font-extrabold text-slate-900 text-sm sm:text-base tracking-tight">
+                Kada<span className="text-emerald-600">Link</span>{' '}
+                <span className="hidden sm:inline text-emerald-700 font-bold">{d.merchantPortal}</span>
+              </div>
+              <div className="text-[10px] text-slate-500 -mt-0.5 hidden sm:block">{d.portalSub}</div>
+            </div>
+          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher />
+            <Link
+              href="/"
+              className="hidden sm:inline-flex items-center px-3 py-2 text-xs font-bold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-xl whitespace-nowrap transition-colors"
+            >
+              {d.backHome}
+            </Link>
           </div>
-        </Link>
-        <div className="flex items-center gap-2 shrink-0">
-          <LanguageSwitcher />
-          <Link href="/" className="text-xs font-semibold text-slate-600 hover:text-emerald-600 whitespace-nowrap">
+        </div>
+        <div className="flex sm:hidden items-center justify-between px-3 py-1.5 border-t border-slate-100 bg-slate-50/90 text-[11px] font-bold">
+          <span className="text-emerald-800">{d.merchantPortal}</span>
+          <Link href="/" className="text-slate-600 hover:text-emerald-700 whitespace-nowrap">
             {d.backHome}
           </Link>
         </div>

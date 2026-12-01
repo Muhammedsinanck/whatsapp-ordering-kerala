@@ -26,9 +26,10 @@ import {
   getCurrencyForCountry,
   splitPhoneNumber
 } from '@/lib/countries';
-import { LANGUAGES, TRANSLATIONS, getClientLanguage, setClientLanguage, type SupportedLanguage } from '@/lib/i18n';
+import { TRANSLATIONS, getClientLanguage, setClientLanguage, type SupportedLanguage } from '@/lib/i18n';
 import { uploadProductImage } from '@/lib/image-upload';
 import { SETUP_COPY } from '@/lib/setup-copy';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 import StorefrontView from '@/components/StorefrontView';
 import type { CartItem, OnboardingDraft, OnboardingStep, Product, Store } from '@/types';
 
@@ -364,15 +365,22 @@ export default function StoreSetup() {
 
     return (
       <main lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50">
-        <header className="border-b border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
-            <Link href="/" className="flex items-center gap-2 font-extrabold text-slate-900">
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 text-white font-black">K</span>
-              KadaLink
+        <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-xs">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 sm:px-6 h-14 sm:h-16">
+            <Link href="/" className="flex items-center gap-2 font-extrabold text-slate-900 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+                <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+              </div>
+              <span className="text-sm sm:text-base tracking-tight">
+                Kada<span className="text-emerald-600">Link</span>
+              </span>
             </Link>
-            <Link href="/dashboard" className="text-sm font-bold text-emerald-800 hover:underline">
-              {t.seeYourStores}
-            </Link>
+            <div className="flex items-center gap-2 shrink-0">
+              <LanguageSwitcher value={locale} onChange={switchLanguage} />
+              <Link href="/dashboard" className="text-xs sm:text-sm font-bold text-emerald-800 hover:underline whitespace-nowrap">
+                {t.seeYourStores}
+              </Link>
+            </div>
           </div>
         </header>
 
@@ -455,32 +463,20 @@ export default function StoreSetup() {
 
   return (
     <main lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 pb-12">
-      {/* Compact Header with Native Language Switcher */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 font-extrabold text-slate-900">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-700 text-white font-black">K</span>
-            <span>KadaLink</span>
+      {/* Unified Sticky Header with Multi-Script Language Switcher */}
+      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur-md shadow-xs">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 sm:px-6 h-14 sm:h-16">
+          <Link href="/" className="flex items-center gap-2 font-extrabold text-slate-900 shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+              <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+            </div>
+            <span className="text-sm sm:text-base tracking-tight">
+              Kada<span className="text-emerald-600">Link</span>
+            </span>
           </Link>
 
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-              {LANGUAGES.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  lang={l.code}
-                  onClick={() => switchLanguage(l.code)}
-                  className={`rounded-lg px-2 py-1 text-xs font-bold transition-all cursor-pointer ${
-                    locale === l.code
-                      ? 'bg-emerald-700 text-white shadow-2xs'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
-                  }`}
-                >
-                  {l.nativeName}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher value={locale} onChange={switchLanguage} />
           </div>
         </div>
       </header>

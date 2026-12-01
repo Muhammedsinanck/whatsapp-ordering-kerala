@@ -292,9 +292,18 @@ export default function DashboardPage() {
   if (!user) {
     return (
       <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col">
-        <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-          <Link href="/" className="font-extrabold text-emerald-800">KadaLink</Link>
-          <LanguageSwitcher />
+        <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+                <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+              </div>
+              <span className="font-extrabold text-slate-900 text-sm sm:text-base tracking-tight">
+                Kada<span className="text-emerald-600">Link</span>
+              </span>
+            </Link>
+            <LanguageSwitcher />
+          </div>
         </header>
         <div className="flex-1 flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-white p-8 rounded-3xl shadow-sm border border-slate-200 text-center space-y-4">
@@ -327,13 +336,38 @@ export default function DashboardPage() {
   if (!currentStore) {
     return (
       <main dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50">
-        <header className="border-b bg-white">
-          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-            <Link href="/" className="font-extrabold text-emerald-800">KadaLink</Link>
-            <div className="flex flex-wrap items-center gap-2.5 text-sm">
+        <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 sm:px-6 h-14 sm:h-16">
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+                <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+              </div>
+              <span className="font-extrabold text-slate-900 text-sm sm:text-base tracking-tight">
+                Kada<span className="text-emerald-600">Link</span>
+              </span>
+            </Link>
+            <div className="flex items-center gap-2 text-xs sm:text-sm shrink-0">
               <LanguageSwitcher />
-              {isPlatformAdmin(user) && <Link href="/admin" className="min-h-11 py-3 font-semibold">Admin</Link>}
-              <button type="button" className="min-h-11 font-semibold cursor-pointer" onClick={async()=>{await clearStoredUser();router.push('/');}}>{d.signOut}</button>
+              {isPlatformAdmin(user) && (
+                <Link
+                  href="/admin"
+                  className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 text-rose-700 rounded-xl border border-rose-200 text-xs font-bold"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Admin</span>
+                </Link>
+              )}
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer whitespace-nowrap"
+                onClick={async () => {
+                  await clearStoredUser();
+                  router.push('/');
+                }}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{d.signOut}</span>
+              </button>
             </div>
           </div>
         </header>
@@ -485,57 +519,104 @@ export default function DashboardPage() {
   return (
     <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-black text-sm">
-              K
-            </div>
-            <span className="font-extrabold text-slate-900 text-sm hidden sm:inline">KadaLink</span>
-          </Link>
-          <span className="text-slate-300">/</span>
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link href="/" className="flex items-center gap-2 shrink-0">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
+                <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
+              </div>
+              <span className="font-extrabold text-slate-900 text-sm sm:text-base tracking-tight">
+                Kada<span className="text-emerald-600">Link</span>
+              </span>
+            </Link>
+            <span className="text-slate-300 hidden md:inline">/</span>
+            <button
+              type="button"
+              onClick={() => setCurrentStore(null)}
+              className="hidden md:inline-flex items-center px-2.5 py-1.5 rounded-xl hover:bg-slate-100 font-bold text-emerald-800 text-xs sm:text-sm cursor-pointer whitespace-nowrap"
+            >
+              {d.seeYourStores}
+            </button>
+          </div>
 
-          <button type="button" onClick={()=>setCurrentStore(null)}
-            className="min-h-11 font-semibold text-emerald-800 text-sm cursor-pointer">{d.seeYourStores}</button>
+          {/* Right actions */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <LanguageSwitcher />
+            {isPlatformAdmin(user) && (
+              <Link
+                href="/admin"
+                className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-bold transition-all"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span>Admin</span>
+              </Link>
+            )}
+
+            <a
+              href={`/store/${currentStore.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
+            >
+              <span className="max-w-[78px] sm:max-w-none truncate">{d.liveStore}</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </a>
+
+            <div className="hidden sm:flex ps-2 border-s border-slate-200 items-center gap-2">
+              <img
+                src={user.avatar}
+                alt={user.name}
+                className="w-8 h-8 rounded-full object-cover border border-slate-200"
+              />
+              <button
+                onClick={() => {
+                  void clearStoredUser().then(() => router.push('/'));
+                }}
+                title={d.signOut}
+                aria-label={d.signOut}
+                className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         </div>
 
-        {/* Right actions */}
-        <div className="flex flex-wrap items-center gap-2">
-          <LanguageSwitcher />
-          {isPlatformAdmin(user) && (
-            <Link
-              href="/admin"
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs font-bold transition-all"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Admin</span>
-            </Link>
-          )}
-
-          <a
-            href={`/store/${currentStore.slug}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
-          >
-            <span>{d.liveStore}</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-
-          <div className="pl-2 border-l border-slate-200 flex items-center gap-2">
-            <img
-              src={user.avatar}
-              alt={user.name}
-              className="w-7 h-7 rounded-full object-cover border border-slate-200"
-            />
+        {/* Mobile Consistent Breadcrumb & Quick Actions Bar */}
+        <div className="flex md:hidden items-center justify-between gap-2 overflow-x-auto no-scrollbar px-3 py-2 border-t border-slate-100 bg-slate-50/90 text-[11px] font-bold">
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => {
-                void clearStoredUser().then(()=>router.push('/'));
-              }}
-              title="Sign Out"
-              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-slate-100"
+              type="button"
+              onClick={() => setCurrentStore(null)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-pointer whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <span>← {d.seeYourStores}</span>
+            </button>
+            <span className="text-slate-600 font-semibold truncate max-w-[140px]">
+              {currentStore.name}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isPlatformAdmin(user) && (
+              <Link
+                href="/admin"
+                className="inline-flex items-center gap-1 px-2 py-1 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg whitespace-nowrap"
+              >
+                <Shield className="w-3 h-3" />
+                <span>Admin</span>
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                void clearStoredUser().then(() => router.push('/'));
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-200 text-slate-600 rounded-lg cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-3 h-3" />
+              <span>{d.signOut}</span>
             </button>
           </div>
         </div>

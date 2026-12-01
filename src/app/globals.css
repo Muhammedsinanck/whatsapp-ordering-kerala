@@ -151,6 +151,30 @@ body {
   animation: sheetSlideUp 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes langHintIn {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-lang-hint {
+  animation: langHintIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-next,
   .animate-slide-prev,
@@ -159,7 +183,8 @@ body {
   .animate-progress-fill,
   .animate-mobile-scroll,
   .animate-tap-pulse,
-  .animate-sheet-up {
+  .animate-sheet-up,
+  .animate-lang-hint {
     animation: none !important;
   }
 }

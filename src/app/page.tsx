@@ -37,19 +37,19 @@ export default function HomePage() {
       <Navbar />
 
       {/* Hero Section */}
-      <section className="relative overflow-hidden pt-10 pb-16 sm:pt-20 sm:pb-24 border-b border-slate-200 bg-gradient-to-b from-emerald-50/50 via-white to-white">
+      <section className="relative overflow-hidden pt-7 pb-12 sm:pt-16 sm:pb-20 border-b border-slate-200 bg-gradient-to-b from-emerald-50/50 via-white to-white">
         {/* Full-width seamless green shade on desktop & mobile */}
         <div className="absolute inset-x-0 top-0 w-full h-[540px] bg-gradient-to-b from-emerald-100/60 via-emerald-50/40 to-transparent pointer-events-none" />
 
-        <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+        <div className="relative max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-4 sm:space-y-5">
           {/* Badge: Built for home entrepreneurs */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/90 text-emerald-800 text-xs font-bold animate-fadeIn">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200/90 text-emerald-800 text-[11px] sm:text-xs font-bold animate-fadeIn">
             <Sparkles className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
             <span>{t.builtFor}</span>
           </div>
 
           {/* Exact Headline Required */}
-          <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-slate-900 tracking-tight leading-[1.18] sm:leading-[1.15]">
+          <h1 className="text-[1.75rem] leading-[1.22] sm:text-5xl md:text-6xl font-black text-slate-900 tracking-tight sm:leading-[1.15]">
             {t.heroTitlePrefix}
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500">
               {t.heroTitleHighlight}
@@ -58,8 +58,8 @@ export default function HomePage() {
 
           {/* Highlight: Start your store at zero cost */}
           <div className="flex justify-center">
-            <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 border border-emerald-300/90 shadow-sm text-emerald-950">
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-2xs">
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 sm:px-4 py-2 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 border border-emerald-300/90 shadow-sm text-emerald-950 max-w-full">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] sm:text-[11px] font-black uppercase tracking-wider shadow-2xs shrink-0">
                 {t.zeroCostBadge}
               </span>
               <span className="text-xs sm:text-sm font-extrabold tracking-tight">
@@ -190,7 +190,7 @@ export default function HomePage() {
 
       {/* Footer */}
       <footer className="mt-auto py-10 border-t border-slate-200 bg-slate-100 text-slate-600 text-xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-start">
           <div className="space-y-1">
             <div className="font-extrabold text-slate-900 text-sm flex items-center justify-center sm:justify-start gap-1.5">
               <span>Kada<span className="text-emerald-600">Link</span></span>

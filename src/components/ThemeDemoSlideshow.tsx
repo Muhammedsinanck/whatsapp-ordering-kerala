@@ -366,7 +366,7 @@ export default function ThemeDemoSlideshow() {
         </div>
 
         {/* Category Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
           {DEMO_SLIDES.map((item, idx) => {
             const isActive = idx === activeIndex;
             const itemTheme = TEMPLATES[item.templateId];
@@ -375,7 +375,7 @@ export default function ThemeDemoSlideshow() {
                 key={item.slug}
                 type="button"
                 onClick={() => goToSlide(idx)}
-                className={`relative overflow-hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all duration-300 cursor-pointer border ${
+                className={`relative overflow-hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all duration-300 cursor-pointer border ${
                   isActive
                     ? 'bg-slate-900 text-white border-slate-900 shadow-md scale-[1.03]'
                     : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
@@ -780,48 +780,48 @@ export default function ThemeDemoSlideshow() {
                 </div>
 
                 {/* Direct Actions */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 pt-2 border-t border-slate-100">
                   <Link
                     href={`/store/${slide.slug}?demo=1`}
-                    className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold shadow-md transition-all"
+                    className="sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold shadow-md transition-all"
                   >
                     <span>
                       {[s.visitStorePrefix, localizedCategory, s.visitStoreSuffix].filter(Boolean).join(' ')}
                     </span>
-                    <ExternalLink className="w-4 h-4" />
+                    <ExternalLink className="w-4 h-4 shrink-0" />
                   </Link>
                   <Link
                     href="/signup"
                     className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs sm:text-sm font-extrabold transition-colors"
                   >
                     <span>{s.createStore}</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4 shrink-0" />
                   </Link>
                 </div>
               </div>
             </div>
 
             {/* Bottom Dots & Mobile Prev/Next Bar */}
-            <div className="bg-slate-50 border-t border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+            <div className="bg-slate-50 border-t border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handlePrev}
                 aria-label={s.previous}
-                className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-xs font-bold text-slate-700 cursor-pointer"
+                className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-slate-700 cursor-pointer shrink-0"
               >
-                <ChevronLeft className="w-4 h-4" />
-                <span className="hidden sm:inline">{s.previous}</span>
+                <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{s.previous}</span>
               </button>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 justify-center">
                 {DEMO_SLIDES.map((item, idx) => (
                   <button
                     key={item.slug}
                     type="button"
                     aria-label={`Slide ${idx + 1}: ${s.categories[item.slug] || item.categoryLabel}`}
                     onClick={() => goToSlide(idx)}
-                    className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
-                      idx === activeIndex ? 'w-7 bg-emerald-700' : 'w-2.5 bg-slate-300 hover:bg-slate-400'
+                    className={`h-2 sm:h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
+                      idx === activeIndex ? 'w-5 sm:w-7 bg-emerald-700' : 'w-2 sm:w-2.5 bg-slate-300 hover:bg-slate-400'
                     }`}
                   />
                 ))}
@@ -831,10 +831,10 @@ export default function ThemeDemoSlideshow() {
                 type="button"
                 onClick={handleNext}
                 aria-label={s.next}
-                className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-xs font-bold text-slate-700 cursor-pointer"
+                className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-slate-700 cursor-pointer shrink-0"
               >
-                <span className="hidden sm:inline">{s.next}</span>
-                <ChevronRight className="w-4 h-4" />
+                <span>{s.next}</span>
+                <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               </button>
             </div>
           </div>

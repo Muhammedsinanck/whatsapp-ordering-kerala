@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Store, Product, CartItem } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import CartDrawer from '@/components/CartDrawer';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { formatPrice, normalizePhone } from '@/lib/commerce';
 import { CHECKOUT_COPY } from '@/lib/checkout-copy';
@@ -125,18 +126,11 @@ export default function StorefrontView({
             <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2.5">
               <h1 className="min-w-0 break-words text-xl sm:text-2xl font-extrabold tracking-tight">{store.name}</h1>
               <div className="flex items-center gap-2">
-                <select
-                  aria-label={copy.storeLanguage}
-                  className="bg-white/15 hover:bg-white/25 text-inherit text-xs font-bold rounded-xl px-2.5 py-1.5 border border-white/20 focus:outline-none cursor-pointer backdrop-blur-xs"
+                <LanguageSwitcher
+                  variant="storefront"
                   value={locale}
-                  onChange={(event) => onLocaleChange(event.target.value as SupportedLanguage)}
-                >
-                  {LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code} className="bg-slate-900 text-white">
-                      {l.flag} {l.nativeName}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => onLocaleChange(next)}
+                />
 
                 {totalCartCount > 0 && (
                   <button
