@@ -1,11 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
+import { sniffImageMime } from '@/lib/vault';
+
+const MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
 
 export async function POST(request: NextRequest) {
-  if (!readSession(request.cookies.get(SESSION_COOKIE)?.value)) {
+  const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
+  if (!session) {
     return NextResponse.json({ error: 'Sign in to add a picture.' }, { status: 401 });
   }
+
+  const limit = checkRateLimit(`upload:${session.email}:${getClientIp(request)}`, 25, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSeconds, 'Upload limit reached. Please wait a few minutes.');
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
@@ -18,15 +34,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Choose a JPG, PNG, WebP, or GIF picture under 5 MB.' }, { status: 400 });
     }
 
-    // Sanitize filename
-    const sanitizedName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const filename = `uploads/products/${Date.now()}-${sanitizedName}`;
+    const bytes = await file.arrayBuffer();
+    const buffer = Buffer.from(bytes);
+    const verifiedMime = sniffImageMime(buffer);
+    if (!verifiedMime) {
+      return NextResponse.json({ error: 'Invalid image file. Upload a real JPG, PNG, WebP, or GIF image.' }, { status: 400 });
+    }
+
+    const ext = MIME_TO_EXT[verifiedMime] || 'jpg';
+    const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-]/g, '_').slice(0, 48) || 'item';
+    const filename = `uploads/products/${Date.now()}-${baseName}.${ext}`;
 
     // 1. If Vercel Blob credentials exist, upload to cloud
     if (!process.env.KADALINK_DATA_DIR && process.env.BLOB_READ_WRITE_TOKEN) {
       try {
-        const blob = await put(filename, file, {
+        const blob = await put(filename, buffer, {
           access: 'public',
+          contentType: verifiedMime,
           addRandomSuffix: true
         });
         return NextResponse.json({ url: blob.url });
@@ -36,11 +60,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Fallback: Convert buffer to data URL so image works in all environments
-    const bytes = await file.arrayBuffer();
-    const buffer = Buffer.from(bytes);
-    const mimeType = file.type || 'image/jpeg';
     const base64Data = buffer.toString('base64');
-    const dataUrl = `data:${mimeType};base64,${base64Data}`;
+    const dataUrl = `data:${verifiedMime};base64,${base64Data}`;
 
     return NextResponse.json({ url: dataUrl });
   } catch (error) {

@@ -54,9 +54,11 @@ export function hashPassword(password: string) {
 }
 
 export function checkPassword(password: string, stored?: string) {
-  if (!stored) return false;
-  if (!stored.startsWith('scrypt:')) return stored === password;
-  const [,salt,encoded] = stored.split(':');
-  const expected = Buffer.from(encoded || '', 'hex');
-  return Boolean(salt) && expected.length === 64 && timingSafeEqual(expected, scryptSync(password, salt, 64));
+  if (!stored || !stored.startsWith('scrypt:')) return false;
+  const parts = stored.split(':');
+  if (parts.length !== 3) return false;
+  const [, salt, encoded] = parts;
+  if (!salt || !encoded) return false;
+  const expected = Buffer.from(encoded, 'hex');
+  return expected.length === 64 && timingSafeEqual(expected, scryptSync(password, salt, 64));
 }

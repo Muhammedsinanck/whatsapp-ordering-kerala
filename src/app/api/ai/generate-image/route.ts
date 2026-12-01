@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
 
 async function persistImageBuffer(
@@ -33,6 +34,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Sign in required to generate product photos.' }, { status: 401 });
   }
 
+  const ip = getClientIp(request);
+  const burstLimit = checkRateLimit(`ai:image:10m:${session.email}:${ip}`, 10, 10 * 60 * 1000);
+  if (!burstLimit.allowed) {
+    return rateLimitResponse(burstLimit.retryAfterSeconds, 'Image generation limit reached. Wait a few minutes or upload a photo.');
+  }
+  const dailyLimit = checkRateLimit(`ai:image:24h:${session.email}`, 40, 24 * 60 * 60 * 1000);
+  if (!dailyLimit.allowed) {
+    return rateLimitResponse(dailyLimit.retryAfterSeconds, 'Daily AI image limit reached. Please upload photos directly.');
+  }
+
   try {
     const body = (await request.json()) as {
       productName?: string;
@@ -46,10 +57,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Product name is required to generate an image.' }, { status: 400 });
     }
 
+    const customPrompt = typeof body.customPrompt === 'string' ? body.customPrompt.trim().slice(0, 400) : '';
+    const safeCategory = typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '';
     const prompt =
-      (typeof body.customPrompt === 'string' && body.customPrompt.trim()) ||
+      customPrompt ||
       `Clean appetizing studio product photograph of homemade ${productName}${
-        body.category ? ` (${body.category})` : ''
+        safeCategory ? ` (${safeCategory})` : ''
       }, artisanal warm lighting, aesthetic minimal background, sharp focus, square composition`;
 
     // Option 1: Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell — ~$0.00063/img, 10,000 free neurons/day)

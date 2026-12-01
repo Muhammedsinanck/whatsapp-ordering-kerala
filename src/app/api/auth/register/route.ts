@@ -2,11 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserByEmail, saveUser } from '@/lib/db';
 import { User } from '@/types';
 import { isAdminEmail } from '@/lib/accounts';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { attachSession, hashPassword, publicProfile } from '@/lib/session';
 import { normalizePhone } from '@/lib/commerce';
 
 export async function POST(request: NextRequest) {
   try {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`register:ip:${ip}`, 5, 60 * 60 * 1000);
+    if (!limit.allowed) {
+      return rateLimitResponse(limit.retryAfterSeconds, 'Too many sign-up attempts. Please try again later.');
+    }
+
     const body = await request.json();
     const { name, email, password, phone, locale } = body;
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllStores, getStoresByOwner, getUserByEmail } from '@/lib/db';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
 import {
@@ -116,6 +117,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Sign in required to use the Seller Assistant.' }, { status: 401 });
   }
 
+  const limit = checkRateLimit(`ai:assistant:${session.email}:${getClientIp(request)}`, 30, 10 * 60 * 1000);
+  if (!limit.allowed) {
+    return rateLimitResponse(limit.retryAfterSeconds, 'Assistant limit reached. Please wait a couple of minutes.');
+  }
+
   try {
     const body = (await request.json()) as {
       message?: string;
@@ -126,13 +132,16 @@ export async function POST(request: NextRequest) {
       customApiKey?: string;
     };
 
-    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
     if (!message) {
       return NextResponse.json({ error: 'Type a message first.' }, { status: 400 });
     }
 
     const history = Array.isArray(body.history)
-      ? body.history.filter((h) => h && typeof h.text === 'string' && (h.role === 'user' || h.role === 'assistant'))
+      ? body.history
+          .filter((h) => h && typeof h.text === 'string' && (h.role === 'user' || h.role === 'assistant'))
+          .slice(-12)
+          .map((h) => ({ role: h.role, text: h.text.slice(0, 2000) }))
       : [];
 
     const isAdmin = session.role === 'admin' && isAdminEmail(session.email);
@@ -142,9 +151,7 @@ export async function POST(request: NextRequest) {
 
     const user = await getUserByEmail(session.email);
     const draftState: CreateDraftState = body.draftState || { products: [] };
-    const proto = request.headers.get('x-forwarded-proto') || 'http';
-    const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3000';
-    const origin = `${proto}://${host}`;
+    const origin = process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
 
     const provider = body.provider || 'auto';
     const customKey = typeof body.customApiKey === 'string' ? body.customApiKey.trim() : '';

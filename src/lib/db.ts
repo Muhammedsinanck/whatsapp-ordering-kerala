@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import { Store, User } from '@/types';
-import { put, list } from '@vercel/blob';
+import { del, list, put } from '@vercel/blob';
+import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
 const isVercel = Boolean(process.env.VERCEL);
@@ -9,8 +10,8 @@ const DATA_DIR = process.env.KADALINK_DATA_DIR || (isVercel ? path.join('/tmp', 
 const DB_FILE = path.join(DATA_DIR, 'stores.json');
 const USERS_FILE = path.join(DATA_DIR, 'users.json');
 
-const BLOB_STORES_PATH = 'kadalink-data/stores.json';
-const BLOB_USERS_PATH = 'kadalink-data/users.json';
+const LEGACY_BLOB_STORES_PATH = 'kadalink-data/stores.json';
+const LEGACY_BLOB_USERS_PATH = 'kadalink-data/users.json';
 
 const INITIAL_USERS: User[] = [
   {
@@ -18,48 +19,42 @@ const INITIAL_USERS: User[] = [
     email: 'ckmuhammedsinan@gmail.com',
     name: 'Muhammed Sinan C.K.',
     phone: '918281096614',
-    password: 'password123',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
     role: 'admin',
-    createdAt: new Date().toISOString()
+    createdAt: '2026-11-26T21:00:00.000Z'
   },
   {
     id: 'usr-sinan',
     email: 'sinan@gmail.com',
     name: 'Sinan C.K.',
     phone: '918281096614',
-    password: 'password123',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    role: 'admin',
-    createdAt: new Date().toISOString()
+    createdAt: '2026-11-26T21:00:00.000Z'
   },
   {
     id: 'usr-anjali',
     email: 'anjali@gmail.com',
     name: 'Anjali Nair',
     phone: '919846012345',
-    password: 'password123',
     avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
-    createdAt: new Date().toISOString()
+    createdAt: '2026-11-26T21:00:00.000Z'
   },
   {
     id: 'usr-fathima',
     email: 'fathima.boutique@gmail.com',
     name: 'Fathima Raheem',
     phone: '919876543210',
-    password: 'password123',
     avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    createdAt: new Date().toISOString()
+    createdAt: '2026-11-26T21:00:00.000Z'
   },
   {
     id: 'usr-hashim',
     email: 'hashimck7@gmail.com',
     name: 'Hashim C.K.',
     phone: '971521194323',
-    password: 'password123',
     avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=Hashim%20CK',
     role: 'admin',
-    createdAt: new Date().toISOString()
+    createdAt: '2026-11-26T21:00:00.000Z'
   }
 ];
 
@@ -616,6 +611,103 @@ function writeLocalUsers(users: User[]): void {
 }
 
 // -------------------------------------------------------------
+// ENCRYPTED BLOB VAULT HELPERS
+// -------------------------------------------------------------
+
+const legacyCleaned = new Set<string>();
+
+function sanitizeLoadedUsers(users: User[]): { users: User[]; mutated: boolean } {
+  let mutated = false;
+  const cleaned = users.map((u) => {
+    if (typeof u.password === 'string' && !u.password.startsWith('scrypt:')) {
+      mutated = true;
+      const { password: _removed, ...rest } = u;
+      return rest;
+    }
+    return u;
+  });
+  return { users: cleaned, mutated };
+}
+
+async function cleanupLegacyPublicBlob(legacyPath: string): Promise<void> {
+  if (legacyCleaned.has(legacyPath)) return;
+  try {
+    const { blobs } = await list({ prefix: legacyPath });
+    const legacyBlobs = blobs.filter((b) => b.pathname === legacyPath);
+    if (legacyBlobs.length > 0) {
+      await del(legacyBlobs.map((b) => b.url));
+    }
+    legacyCleaned.add(legacyPath);
+  } catch (err) {
+    console.warn(`Could not delete legacy public blob (${legacyPath}):`, err);
+  }
+}
+
+async function writeEncryptedBlob<T>(dataset: 'stores' | 'users', payload: T): Promise<void> {
+  const vaultPath = getVaultBlobPath(dataset);
+  await put(vaultPath, encryptVaultPayload(payload), {
+    access: 'public',
+    contentType: 'application/octet-stream',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+  });
+}
+
+async function readOrMigrateBlobDataset<T>(options: {
+  dataset: 'stores' | 'users';
+  legacyPath: string;
+  readLocal: () => T[];
+  writeLocal: (items: T[]) => void;
+  sanitize?: (items: T[]) => { items: T[]; mutated: boolean };
+}): Promise<T[]> {
+  const { dataset, legacyPath, readLocal, writeLocal, sanitize } = options;
+  const vaultPath = getVaultBlobPath(dataset);
+
+  // 1. Prefer encrypted vault blob
+  const { blobs: vaultBlobs } = await list({ prefix: vaultPath });
+  const encryptedBlob = vaultBlobs.find((b) => b.pathname === vaultPath);
+  if (encryptedBlob) {
+    const res = await fetch(encryptedBlob.url, { cache: 'no-store' });
+    if (res.ok) {
+      const decrypted = decryptVaultPayload<T[]>(await res.text());
+      if (Array.isArray(decrypted) && decrypted.length > 0) {
+        const sanitized = sanitize ? sanitize(decrypted) : { items: decrypted, mutated: false };
+        if (sanitized.mutated) {
+          await writeEncryptedBlob(dataset, sanitized.items);
+        }
+        writeLocal(sanitized.items);
+        await cleanupLegacyPublicBlob(legacyPath);
+        return sanitized.items;
+      }
+    }
+  }
+
+  // 2. One-time migration from legacy plaintext public blob -> encrypted vault + delete plaintext
+  const { blobs: legacyBlobs } = await list({ prefix: legacyPath });
+  const legacyBlob = legacyBlobs.find((b) => b.pathname === legacyPath);
+  if (legacyBlob) {
+    const res = await fetch(legacyBlob.url, { cache: 'no-store' });
+    if (res.ok) {
+      const legacyItems = (await res.json()) as T[];
+      if (Array.isArray(legacyItems) && legacyItems.length > 0) {
+        const sanitized = sanitize ? sanitize(legacyItems) : { items: legacyItems, mutated: false };
+        await writeEncryptedBlob(dataset, sanitized.items);
+        writeLocal(sanitized.items);
+        await cleanupLegacyPublicBlob(legacyPath);
+        return sanitized.items;
+      }
+    }
+  }
+
+  // 3. Seed encrypted vault from local data
+  const initialRaw = readLocal();
+  const initial = sanitize ? sanitize(initialRaw).items : initialRaw;
+  await writeEncryptedBlob(dataset, initial);
+  writeLocal(initial);
+  return initial;
+}
+
+// -------------------------------------------------------------
 // STORES PERSISTENCE API
 // -------------------------------------------------------------
 
@@ -627,30 +719,15 @@ export async function getAllStores(): Promise<Store[]> {
 
   if (hasBlobToken()) {
     try {
-      const { blobs } = await list({ prefix: BLOB_STORES_PATH });
-      const storeBlob = blobs.find((b) => b.pathname === BLOB_STORES_PATH);
-      if (storeBlob) {
-        const res = await fetch(storeBlob.url, { cache: 'no-store' });
-        if (res.ok) {
-          const cloudStores = (await res.json()) as Store[];
-          if (Array.isArray(cloudStores) && cloudStores.length > 0) {
-            memoryStores = cloudStores;
-            lastStoresSync = now;
-            writeLocalStores(cloudStores);
-            return cloudStores;
-          }
-        }
-      }
-      // Seed Blob storage if not present
-      const initial = readLocalStores();
-      await put(BLOB_STORES_PATH, JSON.stringify(initial, null, 2), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
+      const cloudStores = await readOrMigrateBlobDataset<Store>({
+        dataset: 'stores',
+        legacyPath: LEGACY_BLOB_STORES_PATH,
+        readLocal: readLocalStores,
+        writeLocal: writeLocalStores,
       });
-      memoryStores = initial;
+      memoryStores = cloudStores;
       lastStoresSync = now;
-      return initial;
+      return cloudStores;
     } catch (err) {
       console.warn('Vercel Blob read error for stores, using local:', err);
     }
@@ -706,14 +783,11 @@ export async function saveStore(store: Store): Promise<Store> {
   // Update local file
   writeLocalStores(updatedStores);
 
-  // Update Vercel Blob
+  // Update encrypted Vercel Blob vault
   if (hasBlobToken()) {
     try {
-      await put(BLOB_STORES_PATH, JSON.stringify(updatedStores, null, 2), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
-      });
+      await writeEncryptedBlob('stores', updatedStores);
+      await cleanupLegacyPublicBlob(LEGACY_BLOB_STORES_PATH);
     } catch (err) {
       console.error('Failed to sync store to Vercel Blob:', err);
     }
@@ -743,39 +817,31 @@ export async function getAllUsers(): Promise<User[]> {
 
   if (hasBlobToken()) {
     try {
-      const { blobs } = await list({ prefix: BLOB_USERS_PATH });
-      const userBlob = blobs.find((b) => b.pathname === BLOB_USERS_PATH);
-      if (userBlob) {
-        const res = await fetch(userBlob.url, { cache: 'no-store' });
-        if (res.ok) {
-          const cloudUsers = (await res.json()) as User[];
-          if (Array.isArray(cloudUsers) && cloudUsers.length > 0) {
-            memoryUsers = cloudUsers;
-            lastUsersSync = now;
-            writeLocalUsers(cloudUsers);
-            return cloudUsers;
-          }
-        }
-      }
-      // Seed Blob storage if not present
-      const initial = readLocalUsers();
-      await put(BLOB_USERS_PATH, JSON.stringify(initial, null, 2), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
+      const cloudUsers = await readOrMigrateBlobDataset<User>({
+        dataset: 'users',
+        legacyPath: LEGACY_BLOB_USERS_PATH,
+        readLocal: readLocalUsers,
+        writeLocal: writeLocalUsers,
+        sanitize: (items) => {
+          const res = sanitizeLoadedUsers(items);
+          return { items: res.users, mutated: res.mutated };
+        },
       });
-      memoryUsers = initial;
+      memoryUsers = cloudUsers;
       lastUsersSync = now;
-      return initial;
+      return cloudUsers;
     } catch (err) {
       console.warn('Vercel Blob read error for users, using local:', err);
     }
   }
 
-  const local = readLocalUsers();
-  memoryUsers = local;
+  const sanitized = sanitizeLoadedUsers(readLocalUsers());
+  if (sanitized.mutated) {
+    writeLocalUsers(sanitized.users);
+  }
+  memoryUsers = sanitized.users;
   lastUsersSync = now;
-  return local;
+  return sanitized.users;
 }
 
 export async function getUserByEmail(email: string): Promise<User | null> {
@@ -810,14 +876,11 @@ export async function saveUser(user: User): Promise<User> {
   // Update local file
   writeLocalUsers(updatedUsers);
 
-  // Update Vercel Blob
+  // Update encrypted Vercel Blob vault
   if (hasBlobToken()) {
     try {
-      await put(BLOB_USERS_PATH, JSON.stringify(updatedUsers, null, 2), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
-      });
+      await writeEncryptedBlob('users', updatedUsers);
+      await cleanupLegacyPublicBlob(LEGACY_BLOB_USERS_PATH);
     } catch (err) {
       console.error('Failed to sync user to Vercel Blob:', err);
     }
@@ -841,11 +904,8 @@ export async function deleteUser(id: string): Promise<boolean> {
 
   if (hasBlobToken()) {
     try {
-      await put(BLOB_USERS_PATH, JSON.stringify(filtered, null, 2), {
-        access: 'public',
-        addRandomSuffix: false,
-        allowOverwrite: true,
-      });
+      await writeEncryptedBlob('users', filtered);
+      await cleanupLegacyPublicBlob(LEGACY_BLOB_USERS_PATH);
     } catch (err) {
       console.error('Failed to sync deleted user to Vercel Blob:', err);
     }
