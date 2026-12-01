@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getStoredUser, clearStoredUser, isPlatformAdmin } from '@/lib/auth';
-import { GoogleUser, Store, Product } from '@/types';
+import { GoogleUser, Store } from '@/types';
+import SellerStoreEditor from '@/components/SellerStoreEditor';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -22,9 +23,11 @@ import {
   Layers,
   Sparkles,
   ArrowRight,
+  ArrowLeft,
   Eye,
   X,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Edit3
 } from 'lucide-react';
 
 interface AdminStats {
@@ -55,8 +58,15 @@ export default function AdminPage() {
   // Data
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [stores, setStores] = useState<Store[]>([]);
+  const [users, setUsers] = useState<Array<{ id: string; email: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Edit Store (Seller-style workspace inside Admin)
+  const [editingStore, setEditingStore] = useState<Store | null>(null);
+  const [isSavingStore, setIsSavingStore] = useState(false);
+  const [editSaveSuccess, setEditSaveSuccess] = useState(false);
+  const [editError, setEditError] = useState('');
 
   // Delete Store Modal
   const [deletingStore, setDeletingStore] = useState<Store | null>(null);
@@ -99,6 +109,7 @@ export default function AdminPage() {
       const data = await res.json();
       setStats(data.stats);
       setStores(data.stores);
+      setUsers(data.users || []);
       setIsAuthorized(true);
     } catch (err: any) {
       console.error(err);
@@ -110,16 +121,78 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    const currentUser = getStoredUser();
-    setUser(currentUser);
+    async function init() {
+      let currentUser = getStoredUser();
+      if (!currentUser) {
+        try {
+          const profile = await fetch('/api/auth/session', { credentials: 'include' }).then((r) => r.json());
+          currentUser = profile.user || null;
+        } catch {
+          currentUser = null;
+        }
+      }
+      setUser(currentUser);
 
-    if (isPlatformAdmin(currentUser)) {
-      fetchAdminData();
-    } else {
-      setIsAuthorized(false);
-      setLoading(false);
+      if (isPlatformAdmin(currentUser)) {
+        await fetchAdminData();
+      } else {
+        setIsAuthorized(false);
+        setLoading(false);
+      }
     }
+    void init();
   }, []);
+
+  const openEditStore = (store: Store) => {
+    setEditingStore({
+      ...store,
+      products: (store.products || []).map((p) => ({ ...p }))
+    });
+    setEditSaveSuccess(false);
+    setEditError('');
+  };
+
+  const handleSaveEditedStore = async (targetStore?: Store) => {
+    const target = targetStore || editingStore;
+    if (!target) return;
+    setIsSavingStore(true);
+    setEditError('');
+    setEditSaveSuccess(false);
+
+    try {
+      const res = await fetch('/api/admin/stores', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeId: target.id,
+          updates: target
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || 'Failed to save store changes');
+        return;
+      }
+
+      const nextStores = stores.map((s) => (s.id === data.store.id ? data.store : s));
+      setStores(nextStores);
+      setEditingStore(data.store);
+      if (stats) {
+        const totalProducts = nextStores.reduce((sum, s) => sum + (s.products?.length || 0), 0);
+        const uniqueOwners = new Set(nextStores.map((s) => s.ownerEmail.toLowerCase())).size;
+        setStats({ ...stats, totalProducts, totalSellers: uniqueOwners });
+      }
+      setEditSaveSuccess(true);
+      setTimeout(() => setEditSaveSuccess(false), 4000);
+    } catch (err) {
+      console.error(err);
+      setEditError('Network error saving store');
+    } finally {
+      setIsSavingStore(false);
+    }
+  };
 
   const handleLogout = () => {
     clearStoredUser();
@@ -357,6 +430,67 @@ export default function AdminPage() {
   }
 
   // -------------------------------------------------------------
+  // SELLER-STYLE STORE EDITOR INSIDE ADMIN DASHBOARD
+  // -------------------------------------------------------------
+  if (editingStore) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+        <header className="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setEditingStore(null)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>All Stores (Admin)</span>
+            </button>
+            <span className="text-[10px] font-bold uppercase tracking-wider bg-rose-500/15 text-rose-300 border border-rose-500/30 px-2 py-0.5 rounded-full hidden sm:inline-block shrink-0">
+              SuperAdmin Edit
+            </span>
+            <span className="text-xs font-semibold text-slate-300 truncate hidden md:inline">
+              {editingStore.name} ({editingStore.ownerEmail})
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={`/store/${editingStore.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
+            >
+              <span>Live Store</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign Out"
+              className="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1">
+          <SellerStoreEditor
+            store={editingStore}
+            onChangeStore={setEditingStore}
+            onSaveStore={handleSaveEditedStore}
+            saving={isSavingStore}
+            saveSuccess={editSaveSuccess}
+            saveError={editError}
+            isAdminMode
+            adminUsers={users}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
   // AUTHORIZED ADMIN CONSOLE
   // -------------------------------------------------------------
   return (
@@ -380,16 +514,17 @@ export default function AdminPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
             onClick={() => {
               setSelectedStoreId(stores[0]?.id || '');
               setIsAddProductOpen(true);
             }}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Upload Product</span>
+            <span className="hidden sm:inline">Upload Product</span>
+            <span className="sm:hidden">Product</span>
           </button>
 
           <Link
@@ -564,11 +699,20 @@ export default function AdminPage() {
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             <button
+                              onClick={() => openEditStore(store)}
+                              className="px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 rounded-lg font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                              title="Edit store details, owner & products"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit Store</span>
+                            </button>
+
+                            <button
                               onClick={() => {
                                 setSelectedStoreId(store.id);
                                 setIsAddProductOpen(true);
                               }}
-                              className="px-2.5 py-1.5 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-400 border border-emerald-500/20 rounded-lg font-bold flex items-center gap-1 transition-all cursor-pointer"
+                              className="px-2.5 py-1.5 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-400 border border-emerald-500/20 rounded-lg font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                               title="Upload product to this store"
                             >
                               <Plus className="w-3.5 h-3.5" />

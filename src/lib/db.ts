@@ -50,6 +50,16 @@ const INITIAL_USERS: User[] = [
     password: 'password123',
     avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
     createdAt: new Date().toISOString()
+  },
+  {
+    id: 'usr-hashim',
+    email: 'hashimck7@gmail.com',
+    name: 'Hashim C.K.',
+    phone: '971521194323',
+    password: 'password123',
+    avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=Hashim%20CK',
+    role: 'admin',
+    createdAt: new Date().toISOString()
   }
 ];
 
@@ -397,8 +407,8 @@ const INITIAL_STORES: Store[] = [
     tagline: 'Lightweight Slings, Totes & Crossbody Bags Designed for Everyday Movement',
     description: 'Minimalist water-resistant totes, everyday slings, and travel crossbody bags with instant WhatsApp ordering.',
     whatsappNumber: '918281096614',
-    ownerEmail: 'ckmuhammedsinan@gmail.com',
-    ownerName: 'Muhammed Sinan C.K.',
+    ownerEmail: 'hashimck7@gmail.com',
+    ownerName: 'Hashim C.K.',
     ownerAvatar: '/images/jumping-cliff/brand-logo.jpg',
     templateId: 'modern-minimal',
     logoUrl: '/images/jumping-cliff/brand-logo.jpg',
