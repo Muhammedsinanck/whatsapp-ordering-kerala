@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useLanguage, TRANSLATIONS } from '@/lib/i18n';
+import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 import type { GoogleUser } from '@/types';
 
 interface Props {
@@ -11,18 +13,22 @@ interface Props {
 }
 
 export default function GoogleSignInModal({ isOpen, onClose, nextPath = '/' }: Props) {
+  const { lang, isRTL } = useLanguage();
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+  const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 backdrop-blur-xs p-4">
-      <section aria-label="Seller login" role="dialog" aria-modal="true" className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl border border-slate-200">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 backdrop-blur-xs p-4">
+      <section aria-label={t.sellerLogin} role="dialog" aria-modal="true" className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl border border-slate-200">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xl font-bold text-slate-900">Seller Login</h2>
-          <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm text-slate-500 hover:text-slate-800 font-semibold cursor-pointer">Close</button>
+          <h2 className="text-xl font-bold text-slate-900">{t.sellerLogin}</h2>
+          <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm text-slate-500 hover:text-slate-800 font-semibold cursor-pointer">
+            ✕
+          </button>
         </div>
-        <p className="text-xs text-slate-600 leading-relaxed">
-          Sign in securely with your Google account to manage your store catalog and view orders.
-        </p>
+        <p className="text-xs text-slate-600 leading-relaxed">{d.ownerLoginSub}</p>
         <Link
           href={`/api/auth/google?next=${encodeURIComponent(nextPath)}`}
           className="flex items-center justify-center gap-2.5 rounded-xl border-2 border-slate-200 hover:border-emerald-600 bg-white hover:bg-slate-50 p-3 text-center font-bold text-xs text-slate-800 shadow-xs hover:shadow-sm transition-all"
@@ -33,11 +39,9 @@ export default function GoogleSignInModal({ isOpen, onClose, nextPath = '/' }: P
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/>
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
           </svg>
-          <span>Continue with Google</span>
+          <span>{d.continueGoogle}</span>
         </Link>
-        <p className="text-[11px] text-center text-slate-400">
-          🔒 Official Google OAuth 2.0 verified
-        </p>
+        <p className="text-[11px] text-center text-slate-400">🔒 Google OAuth 2.0</p>
       </section>
     </div>
   );

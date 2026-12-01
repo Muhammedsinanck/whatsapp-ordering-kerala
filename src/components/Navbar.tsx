@@ -8,6 +8,7 @@ import GoogleSignInModal from './GoogleSignInModal';
 import LanguageSwitcher from './LanguageSwitcher';
 import { Store, LogOut, ArrowRight, MessageCircle, Shield } from 'lucide-react';
 import { getClientLanguage, TRANSLATIONS, SupportedLanguage } from '@/lib/i18n';
+import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 
 export default function Navbar() {
   const [user, setUser] = useState<GoogleUser | null>(null);
@@ -40,6 +41,7 @@ export default function Navbar() {
 
   const isAdmin = isPlatformAdmin(user);
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+  const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
 
   return (
     <>
@@ -94,7 +96,7 @@ export default function Navbar() {
                   href="/onboarding"
                   className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold rounded-xl border border-emerald-200 transition-all"
                 >
-                  <span>+ New Store</span>
+                  <span>{d.newStoreBtn}</span>
                 </Link>
 
                 <Link

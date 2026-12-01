@@ -97,7 +97,7 @@ export default function StorefrontView({
         </div>
         {previewMode && (
           <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-            Buyer View
+            {locale === 'ml' ? 'പ്രിവ്യൂ' : locale === 'hi' ? 'प्रीव्यू' : locale === 'ar' ? 'معاينة' : 'Preview'}
           </span>
         )}
       </div>

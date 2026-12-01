@@ -757,7 +757,7 @@ export default function StoreSetup() {
                         />
                         <div className="flex-1 min-w-0 space-y-1.5">
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                            <Check className="h-3 w-3" /> Photo Added
+                            <Check className="h-3 w-3" /> {copy.saved}
                           </span>
                           <div>
                             <button
@@ -1005,7 +1005,7 @@ export default function StoreSetup() {
                       className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-emerald-600 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>Add / Edit Products</span>
+                      <span>{copy.products}</span>
                     </button>
                   </div>
                 </div>

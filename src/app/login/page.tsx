@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { getStoredUser, setStoredUser, clearStoredUser } from '@/lib/auth';
+import { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { getStoredUser, clearStoredUser } from '@/lib/auth';
 import { GoogleUser } from '@/types';
+import { useLanguage } from '@/lib/i18n';
+import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 import {
   Store,
   Sparkles,
@@ -17,8 +20,9 @@ import {
 import Link from 'next/link';
 
 function LoginContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
+  const { lang, isRTL } = useLanguage();
+  const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
   const [currentUser, setCurrentUser] = useState<GoogleUser | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [showOAuthHelp, setShowOAuthHelp] = useState(false);
@@ -40,23 +44,26 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col justify-between">
       {/* Header */}
-      <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
-        <Link href="/" className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm font-black text-sm">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
+        <Link href="/" className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm font-black text-sm shrink-0">
             K
           </div>
-          <div>
-            <div className="font-extrabold text-slate-900 text-base">
-              KadaLink <span className="text-emerald-600">Merchant Portal</span>
+          <div className="min-w-0">
+            <div className="font-extrabold text-slate-900 text-sm sm:text-base truncate">
+              KadaLink <span className="text-emerald-600">{d.merchantPortal}</span>
             </div>
-            <div className="text-[10px] text-slate-400 -mt-0.5">WhatsApp Direct Commerce Platform</div>
+            <div className="text-[10px] text-slate-400 -mt-0.5 hidden sm:block">{d.portalSub}</div>
           </div>
         </Link>
-        <Link href="/" className="text-xs font-semibold text-slate-600 hover:text-emerald-600">
-          ← Back to Main Page
-        </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          <LanguageSwitcher />
+          <Link href="/" className="text-xs font-semibold text-slate-600 hover:text-emerald-600 whitespace-nowrap">
+            {d.backHome}
+          </Link>
+        </div>
       </header>
 
       {/* Main Card */}
@@ -78,7 +85,7 @@ function LoginContent() {
 
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                  Signed In
+                  {d.signedIn}
                 </span>
                 <h2 className="text-xl font-extrabold text-slate-900 mt-2">{currentUser.name}</h2>
                 <p className="text-xs text-slate-500 font-mono">{currentUser.email}</p>
@@ -90,7 +97,7 @@ function LoginContent() {
                   className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2"
                 >
                   <Store className="w-4 h-4" />
-                  <span>Go to My Store Dashboard</span>
+                  <span>{d.goToDashboard}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
 
@@ -98,7 +105,7 @@ function LoginContent() {
                   href="/onboarding"
                   className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5"
                 >
-                  <span>+ Create Another WhatsApp Store</span>
+                  <span>{d.createAnother}</span>
                 </Link>
 
                 <button
@@ -109,7 +116,7 @@ function LoginContent() {
                   className="w-full py-2.5 text-xs text-slate-500 hover:text-rose-600 font-semibold transition-colors flex items-center justify-center gap-1.5"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign out Account</span>
+                  <span>{d.signOut}</span>
                 </button>
               </div>
             </div>
@@ -121,10 +128,10 @@ function LoginContent() {
                   <Store className="w-6 h-6" />
                 </div>
                 <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-                  Business Owner Login
+                  {d.ownerLoginTitle}
                 </h2>
                 <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">
-                  Sign in to manage your WhatsApp store, products, prices, templates, and QR payments.
+                  {d.ownerLoginSub}
                 </p>
               </div>
 
@@ -160,7 +167,7 @@ function LoginContent() {
                     d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                   />
                 </svg>
-                <span className="group-hover:text-emerald-700 transition-colors">Continue with Google</span>
+                <span className="group-hover:text-emerald-700 transition-colors">{d.continueGoogle}</span>
               </button>
 
               <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-2 text-xs text-slate-600">

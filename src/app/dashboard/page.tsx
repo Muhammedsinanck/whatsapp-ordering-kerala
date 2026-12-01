@@ -7,7 +7,10 @@ import { GoogleUser, Store, Product, TemplateId } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import GoogleSignInModal from '@/components/GoogleSignInModal';
 import ShareStoreModal from '@/components/ShareStoreModal';
+import LanguageSwitcher from '@/components/LanguageSwitcher';
 import { formatPrice } from '@/lib/commerce';
+import { useLanguage } from '@/lib/i18n';
+import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber } from '@/lib/countries';
 import { uploadProductImage } from '@/lib/image-upload';
 import {
@@ -79,6 +82,8 @@ const PRODUCT_IMAGE_PRESETS = [
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { lang, isRTL } = useLanguage();
+  const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -274,10 +279,10 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-semibold text-slate-600">Loading your stores…</p>
+          <p className="text-xs font-semibold text-slate-600">{d.loadingStores}</p>
         </div>
       </div>
     );
@@ -286,21 +291,25 @@ export default function DashboardPage() {
   // Not logged in view
   if (!user) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white p-8 rounded-3xl shadow-sm border border-slate-200 text-center space-y-4">
-          <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto">
-            <StoreIcon className="w-8 h-8" />
+      <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col">
+        <header className="bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+          <Link href="/" className="font-extrabold text-emerald-800">KadaLink</Link>
+          <LanguageSwitcher />
+        </header>
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-white p-8 rounded-3xl shadow-sm border border-slate-200 text-center space-y-4">
+            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto">
+              <StoreIcon className="w-8 h-8" />
+            </div>
+            <h2 className="text-2xl font-extrabold text-slate-900">{d.signInTitle}</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">{d.signInSub}</p>
+            <button
+              onClick={() => setIsAuthModalOpen(true)}
+              className="w-full py-3.5 px-4 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+            >
+              {d.signInBtn}
+            </button>
           </div>
-          <h2 className="text-2xl font-extrabold text-slate-900">Sign in to KadaLink</h2>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Log in with your Google account to create your custom WhatsApp store or edit your existing products, prices, and settings.
-          </p>
-          <button
-            onClick={() => setIsAuthModalOpen(true)}
-            className="w-full py-3.5 px-4 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-          >
-            Sign in with Google
-          </button>
         </div>
         <GoogleSignInModal
           isOpen={isAuthModalOpen}
@@ -317,28 +326,29 @@ export default function DashboardPage() {
 
   if (!currentStore) {
     return (
-      <main className="min-h-screen bg-slate-50">
+      <main dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50">
         <header className="border-b bg-white">
           <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-3">
             <Link href="/" className="font-extrabold text-emerald-800">KadaLink</Link>
-            <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2.5 text-sm">
+              <LanguageSwitcher />
               {isPlatformAdmin(user) && <Link href="/admin" className="min-h-11 py-3 font-semibold">Admin</Link>}
-              <button type="button" className="min-h-11 font-semibold" onClick={async()=>{await clearStoredUser();router.push('/');}}>Sign out</button>
+              <button type="button" className="min-h-11 font-semibold cursor-pointer" onClick={async()=>{await clearStoredUser();router.push('/');}}>{d.signOut}</button>
             </div>
           </div>
         </header>
         <div className="mx-auto max-w-4xl space-y-5 p-4 sm:py-9">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">Your WhatsApp Stores</h1>
-              <p className="text-xs text-slate-500">Manage your product catalogs, WhatsApp links, and orders.</p>
+              <h1 className="text-2xl font-extrabold text-slate-900">{d.yourStoresTitle}</h1>
+              <p className="text-xs text-slate-500">{d.yourStoresSub}</p>
             </div>
             <Link
               href="/onboarding"
               className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 font-bold shadow-xs transition-all"
             >
               <Plus size={18} />
-              <span>Create New Store</span>
+              <span>{d.createNewStore}</span>
             </Link>
           </div>
 
@@ -348,17 +358,15 @@ export default function DashboardPage() {
                 <StoreIcon className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <h3 className="font-extrabold text-slate-900 text-base">You haven't created a store yet</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Launch your first WhatsApp ordering catalog in under 2 minutes.
-                </p>
+                <h3 className="font-extrabold text-slate-900 text-base">{d.noStoreYet}</h3>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">{d.noStoreSub}</p>
               </div>
               <Link
                 href="/onboarding"
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-2.5 font-bold shadow-xs transition-all"
               >
                 <Plus size={18} />
-                <span>Create New Store</span>
+                <span>{d.createNewStore}</span>
               </Link>
             </div>
           )}
@@ -387,16 +395,16 @@ export default function DashboardPage() {
                           <h2 className="break-words text-lg font-extrabold text-slate-900">{store.name}</h2>
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                            Live
+                            {d.liveBadge}
                           </span>
                         </div>
-                        <p className="break-all text-xs font-mono text-slate-500 mt-0.5">/store/{store.slug}</p>
+                        <p dir="ltr" className="break-all text-xs font-mono text-slate-500 mt-0.5">/store/{store.slug}</p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
                       <span className="rounded-xl bg-slate-100 px-2.5 py-1">
-                        {store.products.length} {store.products.length === 1 ? 'product' : 'products'}
+                        {store.products.length} {store.products.length === 1 ? d.productSingle : d.productPlural}
                       </span>
                       <span className="rounded-xl bg-slate-100 px-2.5 py-1">{theme.name}</span>
                     </div>
@@ -412,7 +420,7 @@ export default function DashboardPage() {
                       }}
                     >
                       <Edit className="w-3.5 h-3.5" />
-                      <span>Manage Store</span>
+                      <span>{d.manageStore}</span>
                     </button>
 
                     <Link
@@ -421,7 +429,7 @@ export default function DashboardPage() {
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition-colors"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open Store</span>
+                      <span>{d.openStore}</span>
                     </Link>
 
                     <button
@@ -435,7 +443,7 @@ export default function DashboardPage() {
                       }
                     >
                       {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
+                      <span>{copiedLink ? d.copied : d.copyLink}</span>
                     </button>
 
                     <a
@@ -445,7 +453,7 @@ export default function DashboardPage() {
                       className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366]/25 border border-[#25D366]/30 px-4 py-2 text-xs font-bold text-emerald-900 transition-colors"
                     >
                       <MessageCircle className="w-3.5 h-3.5 text-[#1fb958]" />
-                      <span>Share on WhatsApp</span>
+                      <span>{d.shareWhatsapp}</span>
                     </a>
                   </div>
                 </article>
@@ -460,7 +468,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 px-4 py-2 font-bold transition-colors"
               >
                 <Plus size={18} />
-                <span>+ Create Another Store</span>
+                <span>{d.newStoreBtn}</span>
               </Link>
             </div>
           )}
@@ -475,7 +483,7 @@ export default function DashboardPage() {
       : `/store/${currentStore.slug}`;
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Header */}
       <header className="sticky top-0 z-40 bg-white border-b border-slate-200 px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -488,18 +496,19 @@ export default function DashboardPage() {
           <span className="text-slate-300">/</span>
 
           <button type="button" onClick={()=>setCurrentStore(null)}
-            className="min-h-11 font-semibold text-emerald-800 text-sm">See your stores</button>
+            className="min-h-11 font-semibold text-emerald-800 text-sm cursor-pointer">{d.seeYourStores}</button>
         </div>
 
         {/* Right actions */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageSwitcher />
           {isPlatformAdmin(user) && (
             <Link
               href="/admin"
               className="inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-lg text-xs font-bold transition-all"
             >
               <Shield className="w-3.5 h-3.5" />
-              <span>Admin Console</span>
+              <span>Admin</span>
             </Link>
           )}
 
@@ -509,7 +518,7 @@ export default function DashboardPage() {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
           >
-            <span>Live Store</span>
+            <span>{d.liveStore}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
 
@@ -534,21 +543,21 @@ export default function DashboardPage() {
 
       {/* Main Container */}
       <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 space-y-6">
-        {saveSuccess && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Changes saved</p>}
+        {saveSuccess && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{d.changesSaved}</p>}
         {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{saveError}</p>}
         {/* CUSTOM SHAREABLE LINK HERO CARD */}
         <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-slate-900 text-white rounded-3xl p-6 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
           <div className="space-y-1.5 min-w-0 w-full flex-1">
             <div className="flex items-center gap-2">
               <span className="px-2 py-0.5 rounded-md bg-emerald-400/20 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wider border border-emerald-400/30">
-                Permanent Store Link
+                {d.permLinkLabel}
               </span>
-              <span className="text-xs text-emerald-200">Reserved for You</span>
+              <span className="text-xs text-emerald-200">{d.reservedForYou}</span>
             </div>
             <h2 className="break-words text-xl font-black text-white">{currentStore.name}</h2>
 
             <div className="flex items-center gap-2 pt-1 max-w-xl">
-              <div className="flex-1 min-w-0 bg-black/30 border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-emerald-100 truncate">
+              <div dir="ltr" className="flex-1 min-w-0 bg-black/30 border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-emerald-100 truncate">
                 {storeShareableUrl}
               </div>
               <button
@@ -558,12 +567,12 @@ export default function DashboardPage() {
                 {copiedLink ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Copied!</span>
+                    <span>{d.copied}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copy Link</span>
+                    <span>{d.copyLink}</span>
                   </>
                 )}
               </button>
@@ -576,7 +585,7 @@ export default function DashboardPage() {
               className="flex-1 md:flex-initial px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Share2 className="w-4 h-4" />
-              <span>Share Store Link</span>
+              <span>{d.shareStoreLink}</span>
             </button>
             <a
               href={`/store/${currentStore.slug}`}
@@ -585,7 +594,7 @@ export default function DashboardPage() {
               className="flex-1 md:flex-initial px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold border border-white/20 transition-all flex items-center justify-center gap-1.5"
             >
               <ExternalLink className="w-4 h-4" />
-              <span>View Storefront</span>
+              <span>{d.viewStorefront}</span>
             </a>
           </div>
         </div>
@@ -601,7 +610,7 @@ export default function DashboardPage() {
             }`}
           >
             <Package className="w-4 h-4" />
-            <span>Products & Catalog ({currentStore.products.length})</span>
+            <span>{d.tabProducts} ({currentStore.products.length})</span>
           </button>
 
           <button
@@ -613,7 +622,7 @@ export default function DashboardPage() {
             }`}
           >
             <Settings className="w-4 h-4" />
-            <span>Store settings</span>
+            <span>{d.tabSettings}</span>
           </button>
 
           <button
@@ -625,41 +634,37 @@ export default function DashboardPage() {
             }`}
           >
             <Palette className="w-4 h-4" />
-            <span>Theme Template ({TEMPLATES[currentStore.templateId]?.name || 'Template'})</span>
+            <span>{d.tabThemes} ({TEMPLATES[currentStore.templateId]?.name || ''})</span>
           </button>
         </div>
 
         {/* TAB 1: PRODUCTS CATALOG */}
         {activeTab === 'products' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold text-slate-800">Products for {currentStore.name}</h3>
-                <p className="text-xs text-slate-500">
-                  Add items with real photo uploads, toggle in-stock status, or adjust prices.
-                </p>
+                <h3 className="text-base font-bold text-slate-800">{d.productsFor} {currentStore.name}</h3>
+                <p className="text-xs text-slate-500">{d.productsSub}</p>
               </div>
               <button
                 onClick={handleOpenAddProduct}
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>Upload New Product</span>
+                <span>{d.uploadNewProduct}</span>
               </button>
             </div>
 
             {currentStore.products.length === 0 ? (
               <div className="p-12 bg-white rounded-3xl border border-slate-200 text-center space-y-3">
                 <Package className="w-10 h-10 text-slate-300 mx-auto" />
-                <h4 className="font-bold text-slate-700 text-sm">No products listed yet</h4>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  Add your first item to start receiving orders on WhatsApp.
-                </p>
+                <h4 className="font-bold text-slate-700 text-sm">{d.noProductsYet}</h4>
+                <p className="text-xs text-slate-500 max-w-sm mx-auto">{d.noProductsSub}</p>
                 <button
                   onClick={handleOpenAddProduct}
                   className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
-                  Upload First Product
+                  {d.uploadFirstProduct}
                 </button>
               </div>
             ) : (
@@ -680,7 +685,7 @@ export default function DashboardPage() {
                         ) : (
                           <div className="flex flex-col items-center gap-1 text-slate-400">
                             <Package className="w-8 h-8" />
-                            <span className="text-[11px] font-medium">No photo added</span>
+                            <span className="text-[11px] font-medium">{d.noPhoto}</span>
                           </div>
                         )}
                         {product.unit && (
@@ -695,7 +700,7 @@ export default function DashboardPage() {
                             product.inStock ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
                           }`}
                         >
-                          {product.inStock ? 'In Stock' : 'Sold Out'}
+                          {product.inStock ? d.inStock : d.soldOut}
                         </button>
                       </div>
 
@@ -703,7 +708,7 @@ export default function DashboardPage() {
                         <div className="flex items-start justify-between gap-2">
                           <h4 className="font-extrabold text-slate-900 text-sm leading-snug">{product.name}</h4>
                           <span className="font-black text-emerald-800 text-sm shrink-0">
-                            {formatPrice(product.price, currentStore)}
+                            <bdi>{formatPrice(product.price, currentStore)}</bdi>
                           </span>
                         </div>
                         {product.description && (
@@ -720,7 +725,7 @@ export default function DashboardPage() {
                         onClick={() => handleToggleStock(product.id)}
                         className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                       >
-                        {product.inStock ? 'Mark Sold Out' : 'Mark Available'}
+                        {product.inStock ? d.markSoldOut : d.markAvailable}
                       </button>
 
                       <div className="flex items-center gap-1.5">
@@ -730,7 +735,7 @@ export default function DashboardPage() {
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-emerald-800 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
                         >
                           <Edit className="w-3.5 h-3.5" />
-                          <span>Edit</span>
+                          <span>{d.edit}</span>
                         </button>
                         <button
                           type="button"
@@ -738,7 +743,7 @@ export default function DashboardPage() {
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
+                          <span>{d.delete}</span>
                         </button>
                       </div>
                     </div>
@@ -760,10 +765,8 @@ export default function DashboardPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
-                <h3 className="text-lg font-extrabold text-slate-900">Store Settings</h3>
-                <p className="text-xs text-slate-500">
-                  Update your shop name, WhatsApp ordering number, and currency.
-                </p>
+                <h3 className="text-lg font-extrabold text-slate-900">{d.settingsTitle}</h3>
+                <p className="text-xs text-slate-500">{d.settingsSub}</p>
               </div>
               <button
                 type="submit"
@@ -771,16 +774,16 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-1.5 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+                <span>{saving ? d.saving : d.saveSettings}</span>
               </button>
             </div>
 
             {/* Section 1: Store Identity */}
             <div className="space-y-4">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">Basic Details</h4>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">{d.basicDetails}</h4>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="grid gap-1.5 text-sm font-bold text-slate-800">
-                  <span>Store name</span>
+                  <span>{d.storeName}</span>
                   <input
                     required
                     maxLength={100}
@@ -791,14 +794,14 @@ export default function DashboardPage() {
                 </label>
 
                 <div className="grid gap-1.5 text-sm">
-                  <strong className="text-slate-800">Website link</strong>
-                  <bdi className="break-all rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 font-mono text-xs text-slate-700">
+                  <strong className="text-slate-800">{d.websiteLink}</strong>
+                  <bdi dir="ltr" className="break-all rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 font-mono text-xs text-slate-700">
                     {storeShareableUrl}
                   </bdi>
                 </div>
 
                 <label className="grid gap-1.5 text-sm font-bold text-slate-800">
-                  <span>Store language</span>
+                  <span>{d.storeLang}</span>
                   <select
                     className="min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                     value={currentStore.locale || 'en'}
@@ -812,10 +815,9 @@ export default function DashboardPage() {
                 </label>
 
                 <label className="grid gap-1.5 text-sm font-bold text-slate-800">
-                  <span>Short tagline (Optional)</span>
+                  <span>{d.shortTagline}</span>
                   <input
                     type="text"
-                    placeholder="e.g. Fresh homemade cakes & snacks"
                     value={currentStore.tagline}
                     onChange={(e) => setCurrentStore({ ...currentStore, tagline: e.target.value })}
                     className="min-w-0 rounded-xl border border-slate-300 px-3.5 py-3 text-sm focus:ring-2 focus:ring-emerald-600 focus:outline-none"
@@ -824,10 +826,9 @@ export default function DashboardPage() {
               </div>
 
               <label className="grid gap-1.5 text-sm font-bold text-slate-800">
-                <span>About your store (Optional)</span>
+                <span>{d.aboutStore}</span>
                 <textarea
                   rows={2}
-                  placeholder="Tell customers about your specialty..."
                   value={currentStore.description}
                   onChange={(e) => setCurrentStore({ ...currentStore, description: e.target.value })}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-emerald-600 focus:outline-none leading-relaxed"
@@ -837,14 +838,12 @@ export default function DashboardPage() {
 
             {/* Section 2: WhatsApp & Currency */}
             <div className="space-y-4 pt-4 border-t border-slate-100">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">WhatsApp & Currency</h4>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">{d.whatsappCurrency}</h4>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1.5">
-                    Business WhatsApp Number *
-                  </label>
-                  <div className="flex gap-2">
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">{d.bizWhatsapp}</label>
+                  <div className="flex gap-2" dir="ltr">
                     <select
                       value={splitPhoneNumber(currentStore.whatsappNumber).callingCode}
                       onChange={(e) => {
@@ -884,11 +883,11 @@ export default function DashboardPage() {
                       />
                     </div>
                   </div>
-                  <p className="text-xs text-slate-500 mt-1">Customer orders arrive on this WhatsApp chat.</p>
+                  <p className="text-xs text-slate-500 mt-1">{d.whatsappHint}</p>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-slate-800 mb-1.5">Country & Currency</label>
+                  <label className="block text-sm font-bold text-slate-800 mb-1.5">{d.countryCurrency}</label>
                   <select
                     value={
                       COUNTRIES.find((c) => c.currency === currentStore.currency)?.code ||
@@ -915,14 +914,12 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Section 3: Simplified Delivery Coordination (Delivery Fee Config Disabled for Initial Launch) */}
+            {/* Section 3: Simplified Delivery Coordination */}
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-start gap-3">
               <MessageCircle className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <p className="text-sm font-bold text-slate-900">Pickup & Delivery Confirmed in WhatsApp</p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  To keep ordering simple, buyers send their items & address on WhatsApp and you decide pickup or delivery charges directly in chat.
-                </p>
+                <p className="text-sm font-bold text-slate-900">{d.deliveryTitle}</p>
+                <p className="text-xs text-slate-600 leading-relaxed">{d.deliveryDesc}</p>
               </div>
             </div>
 
@@ -933,7 +930,7 @@ export default function DashboardPage() {
                 className="inline-flex min-h-11 items-center gap-2 px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-bold shadow-sm transition-all cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+                <span>{saving ? d.saving : d.saveSettings}</span>
               </button>
             </div>
           </form>
@@ -944,13 +941,11 @@ export default function DashboardPage() {
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <h3 className="text-lg font-extrabold text-slate-900">Website Themes</h3>
-                <p className="text-xs text-slate-500">
-                  Pick a look that matches your brand. Customers immediately see the updated style.
-                </p>
+                <h3 className="text-lg font-extrabold text-slate-900">{d.themesTitle}</h3>
+                <p className="text-xs text-slate-500">{d.themesSub}</p>
               </div>
               <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full w-fit">
-                Active: {TEMPLATES[currentStore.templateId]?.name || currentStore.templateId}
+                {d.activePrefix} {TEMPLATES[currentStore.templateId]?.name || currentStore.templateId}
               </span>
             </div>
 
@@ -964,7 +959,7 @@ export default function DashboardPage() {
                     type="button"
                     key={tId}
                     onClick={() => handleTemplateChange(tId)}
-                    className={`rounded-2xl border-2 p-5 transition-all text-left bg-white flex flex-col justify-between space-y-4 cursor-pointer ${
+                    className={`rounded-2xl border-2 p-5 transition-all text-start bg-white flex flex-col justify-between space-y-4 cursor-pointer ${
                       isSelected
                         ? 'border-emerald-600 ring-2 ring-emerald-500/20 shadow-md'
                         : 'border-slate-200 hover:border-emerald-400 hover:shadow-xs'
@@ -977,7 +972,7 @@ export default function DashboardPage() {
                         </span>
                         {isSelected && (
                           <span className="flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Active
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {d.activeBadge}
                           </span>
                         )}
                       </div>
@@ -993,10 +988,10 @@ export default function DashboardPage() {
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <div className="flex items-center gap-2">
                           <div className={`w-7 h-7 rounded-lg ${tmpl.previewBg}`} />
-                          <span className="text-xs font-bold text-slate-700">Sample Item</span>
+                          <span className="text-xs font-bold text-slate-700">{d.sampleItem}</span>
                         </div>
                         <span className={`text-[10px] px-2.5 py-1 rounded-lg font-bold ${tmpl.primaryButtonClass}`}>
-                          Add +
+                          {d.addPlus}
                         </span>
                       </div>
                     </div>
@@ -1014,7 +1009,7 @@ export default function DashboardPage() {
           <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-lg w-full overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50">
               <h3 className="font-bold text-slate-800 text-sm">
-                {editingProduct ? 'Edit Product' : 'Upload New Product'}
+                {editingProduct ? d.editProduct : d.addProductTitle}
               </h3>
               <button
                 onClick={() => setIsProductModalOpen(false)}
@@ -1027,9 +1022,7 @@ export default function DashboardPage() {
             <form onSubmit={handleSaveProduct} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
               {/* 1. Image Upload First (Optional, Camera + Gallery) */}
               <div className="space-y-2">
-                <label className="block text-xs font-bold text-slate-800">
-                  Product Photo (Optional)
-                </label>
+                <label className="block text-xs font-bold text-slate-800">{d.photoOptional}</label>
 
                 <div className="flex items-center gap-3">
                   <div className="flex-1 grid grid-cols-2 gap-2">
@@ -1044,7 +1037,7 @@ export default function DashboardPage() {
                       />
                       <Camera className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span className="text-xs font-bold text-emerald-800">
-                        {uploadingImage ? 'Uploading...' : 'Take Photo'}
+                        {uploadingImage ? d.uploading : d.takePhoto}
                       </span>
                     </label>
 
@@ -1058,7 +1051,7 @@ export default function DashboardPage() {
                       />
                       <Upload className="w-4 h-4 text-slate-600 shrink-0" />
                       <span className="text-xs font-bold text-slate-700">
-                        {uploadingImage ? 'Uploading...' : 'Upload File'}
+                        {uploadingImage ? d.uploading : d.uploadFile}
                       </span>
                     </label>
                   </div>
@@ -1082,10 +1075,10 @@ export default function DashboardPage() {
                   )}
                 </div>
 
-                {/* Preset image buttons cleanly collapsed or compact */}
+                {/* Preset image buttons cleanly collapsed */}
                 <details className="text-xs">
                   <summary className="cursor-pointer font-semibold text-slate-500 hover:text-emerald-700 py-1">
-                    Or pick a sample catalog photo
+                    {d.pickSamplePhoto}
                   </summary>
                   <div className="grid grid-cols-4 gap-2 pt-2">
                     {PRODUCT_IMAGE_PRESETS.map((preset) => (
@@ -1111,11 +1104,11 @@ export default function DashboardPage() {
 
               {/* 2. Product Name */}
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">Product Name *</label>
+                <label className="block text-xs font-bold text-slate-800 mb-1">{d.productName}</label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Homemade Chocolate Cake / Mango Pickle"
+                  placeholder={d.productNamePlaceholder}
                   value={productForm.name}
                   onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
                   className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none"
@@ -1125,7 +1118,7 @@ export default function DashboardPage() {
               {/* 3. Price */}
               <div>
                 <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Price ({currentStore.currency || 'INR'}) *
+                  {d.priceLabel} ({currentStore.currency || 'INR'}) *
                 </label>
                 <input
                   type="number"
@@ -1140,26 +1133,23 @@ export default function DashboardPage() {
 
               {/* Optional Details Collapsible */}
               <details className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
-                <summary className="cursor-pointer text-xs font-bold text-slate-700">
-                  More details (Optional: size/weight, category, notes)
-                </summary>
+                <summary className="cursor-pointer text-xs font-bold text-slate-700">{d.moreDetails}</summary>
                 <div className="space-y-3 pt-2">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Unit / Size</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">{d.unitSize}</label>
                       <input
                         type="text"
-                        placeholder="e.g. 500 gm, 1 Kg, Piece"
+                        placeholder="500 gm / 1 Kg"
                         value={productForm.unit}
                         onChange={(e) => setProductForm({ ...productForm, unit: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Category</label>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">{d.category}</label>
                       <input
                         type="text"
-                        placeholder="e.g. Cakes, Pickles"
                         value={productForm.category}
                         onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
                         className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none"
@@ -1167,10 +1157,9 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Description</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">{d.description}</label>
                     <textarea
                       rows={2}
-                      placeholder="Ingredients, flavor, or packaging details..."
                       value={productForm.description}
                       onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none"
@@ -1188,7 +1177,7 @@ export default function DashboardPage() {
                   className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
                 />
                 <label htmlFor="instock-check" className="text-xs font-semibold text-slate-700">
-                  Available for customers to order now (In Stock)
+                  {d.availableOrder}
                 </label>
               </div>
 
@@ -1198,14 +1187,14 @@ export default function DashboardPage() {
                   onClick={() => setIsProductModalOpen(false)}
                   className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
-                  Cancel
+                  {d.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={uploadingImage}
                   className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
                 >
-                  {editingProduct ? 'Save Changes' : 'Add Product'}
+                  {editingProduct ? d.saveChanges : d.addToStore}
                 </button>
               </div>
             </form>
