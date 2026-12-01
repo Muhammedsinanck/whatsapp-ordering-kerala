@@ -77,36 +77,8 @@
     "avatar": "https://lh3.googleusercontent.com/a/ACg8ocIY39t_KwwqAz6msK_9exzinQURmJQ8whqDmfdz4tnyn9IPVg=s96-c",
     "role": "seller",
     "createdAt": "2026-11-28T12:02:09.576Z",
-    "onboardingDraft": {
-      "id": "store-97af7221-c08e-4cf5-b49b-cd338af13b6b",
-      "step": "review",
-      "locale": "en",
-      "method": "both",
-      "feeMode": "chat",
-      "whatsappNumber": "918281096614",
-      "name": "Raju textiles",
-      "tagline": "",
-      "description": "",
-      "country": "IN",
-      "currency": "INR",
-      "fee": "",
-      "productName": "",
-      "productPrice": "",
-      "productPhoto": "",
-      "products": [
-        {
-          "id": "prod-5c7a3935",
-          "name": "test",
-          "price": 2500,
-          "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796133770081-9526df89-b029-4c56-a525-a2bbb0e50eaf-GEU6YYNe18t1G6NP5SY0vNNYbZSLBw.png",
-          "description": "",
-          "unit": "",
-          "inStock": true
-        }
-      ]
-    },
     "businessWhatsapp": "918281096614",
-    "locale": "en"
+    "locale": "ml"
   },
   {
     "id": "usr-google-114418714524932427217",

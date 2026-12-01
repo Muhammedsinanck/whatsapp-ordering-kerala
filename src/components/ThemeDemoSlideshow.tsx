@@ -13,8 +13,6 @@ import {
   ArrowRight,
   Sparkles,
   Lock,
-  Pause,
-  Play,
   Check,
   CheckCheck,
   ShoppingBag,
@@ -295,27 +293,24 @@ const JOURNEY_STEPS = [
 export default function ThemeDemoSlideshow() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [direction, setDirection] = useState<'next' | 'prev'>('next');
-  const [paused, setPaused] = useState(false);
   const [walkStage, setWalkStage] = useState<number>(0); // 0=Scroll, 1=Add to Cart, 2=Checkout, 3=WhatsApp Sent, 4=Owner Reply & Pay
   const [selectedProdIdx, setSelectedProdIdx] = useState<number>(0);
   const touchStartX = useRef<number | null>(null);
 
-  // Auto-advance the 5 mobile customer journey stages (2.2s per stage) and then advance to next store slide
+  // Always auto-advance smoothly through all 5 mobile customer stages and all demo stores
   useEffect(() => {
-    if (paused) return;
-    const timer = setInterval(() => {
-      setWalkStage((prevStage) => {
-        if (prevStage < 4) {
-          return prevStage + 1;
-        }
+    const timer = setTimeout(() => {
+      if (walkStage < 4) {
+        setWalkStage(walkStage + 1);
+      } else {
         setDirection('next');
         setActiveIndex((prevSlide) => (prevSlide + 1) % DEMO_SLIDES.length);
         setSelectedProdIdx(0);
-        return 0;
-      });
+        setWalkStage(0);
+      }
     }, 2200);
-    return () => clearInterval(timer);
-  }, [paused]);
+    return () => clearTimeout(timer);
+  }, [activeIndex, walkStage]);
 
   const slide = DEMO_SLIDES[activeIndex];
   const theme = TEMPLATES[slide.templateId];
@@ -348,8 +343,6 @@ export default function ThemeDemoSlideshow() {
     <section
       id="demo-stores"
       className="relative py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto w-full scroll-mt-20"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
     >
       <div id="templates" className="scroll-mt-20" />
       <div id="themes" className="space-y-6 scroll-mt-20">
@@ -376,10 +369,7 @@ export default function ThemeDemoSlideshow() {
               <button
                 key={item.slug}
                 type="button"
-                onClick={() => {
-                  setPaused(true);
-                  goToSlide(idx);
-                }}
+                onClick={() => goToSlide(idx)}
                 className={`relative overflow-hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all duration-300 cursor-pointer border ${
                   isActive
                     ? 'bg-slate-900 text-white border-slate-900 shadow-md scale-[1.03]'
@@ -388,7 +378,7 @@ export default function ThemeDemoSlideshow() {
               >
                 <span className="text-sm">{item.emoji}</span>
                 <span>{item.categoryLabel}</span>
-                {isActive && !paused && (
+                {isActive && (
                   <span
                     key={`prog-${activeIndex}`}
                     style={{ backgroundColor: itemTheme.accentColor }}
@@ -411,7 +401,6 @@ export default function ThemeDemoSlideshow() {
             const delta = e.changedTouches[0].clientX - touchStartX.current;
             touchStartX.current = null;
             if (Math.abs(delta) > 45) {
-              setPaused(true);
               if (delta < 0) handleNext();
               else handlePrev();
             }
@@ -427,10 +416,7 @@ export default function ThemeDemoSlideshow() {
           {/* Floating Desktop Arrows */}
           <button
             type="button"
-            onClick={() => {
-              setPaused(true);
-              handlePrev();
-            }}
+            onClick={handlePrev}
             aria-label="Previous theme demo"
             className="hidden lg:flex absolute -left-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 rounded-full bg-white/95 hover:bg-white border border-slate-200 shadow-lg items-center justify-center text-slate-800 hover:scale-110 active:scale-95 transition-all cursor-pointer"
           >
@@ -439,10 +425,7 @@ export default function ThemeDemoSlideshow() {
 
           <button
             type="button"
-            onClick={() => {
-              setPaused(true);
-              handleNext();
-            }}
+            onClick={handleNext}
             aria-label="Next theme demo"
             className="hidden lg:flex absolute -right-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 rounded-full bg-white/95 hover:bg-white border border-slate-200 shadow-lg items-center justify-center text-slate-800 hover:scale-110 active:scale-95 transition-all cursor-pointer"
           >
@@ -732,18 +715,10 @@ export default function ThemeDemoSlideshow() {
                   </div>
                 </div>
 
-                {/* 4 Clickable Journey Walkthrough Step Pills */}
+                {/* 5 Clickable Journey Walkthrough Step Pills */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
                     <span>LIVE CUSTOMER FLOW SIMULATION</span>
-                    <button
-                      type="button"
-                      onClick={() => setPaused((p) => !p)}
-                      className="inline-flex items-center gap-1 text-emerald-800 hover:underline cursor-pointer"
-                    >
-                      {paused ? <Play className="w-3 h-3 fill-current" /> : <Pause className="w-3 h-3" />}
-                      <span>{paused ? 'Resume' : 'Pause'}</span>
-                    </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                     {JOURNEY_STEPS.map((step) => {
@@ -752,10 +727,7 @@ export default function ThemeDemoSlideshow() {
                         <button
                           key={step.id}
                           type="button"
-                          onClick={() => {
-                            setPaused(true);
-                            setWalkStage(step.id);
-                          }}
+                          onClick={() => setWalkStage(step.id)}
                           className={`rounded-xl px-2.5 py-2 text-left text-[11px] font-bold border transition-all cursor-pointer ${
                             active
                               ? 'border-emerald-600 bg-emerald-50 text-emerald-900 shadow-2xs ring-2 ring-emerald-500/20'
@@ -782,7 +754,6 @@ export default function ThemeDemoSlideshow() {
                           type="button"
                           key={prod.name}
                           onClick={() => {
-                            setPaused(true);
                             setSelectedProdIdx(idx);
                             setWalkStage(1);
                           }}
@@ -831,10 +802,7 @@ export default function ThemeDemoSlideshow() {
             <div className="bg-slate-50 border-t border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  setPaused(true);
-                  handlePrev();
-                }}
+                onClick={handlePrev}
                 aria-label="Previous theme"
                 className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-xs font-bold text-slate-700 cursor-pointer"
               >
@@ -848,10 +816,7 @@ export default function ThemeDemoSlideshow() {
                     key={item.slug}
                     type="button"
                     aria-label={`Slide ${idx + 1}: ${item.categoryLabel}`}
-                    onClick={() => {
-                      setPaused(true);
-                      goToSlide(idx);
-                    }}
+                    onClick={() => goToSlide(idx)}
                     className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
                       idx === activeIndex ? 'w-7 bg-emerald-700' : 'w-2.5 bg-slate-300 hover:bg-slate-400'
                     }`}
@@ -861,10 +826,7 @@ export default function ThemeDemoSlideshow() {
 
               <button
                 type="button"
-                onClick={() => {
-                  setPaused(true);
-                  handleNext();
-                }}
+                onClick={handleNext}
                 aria-label="Next theme"
                 className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-xs font-bold text-slate-700 cursor-pointer"
               >

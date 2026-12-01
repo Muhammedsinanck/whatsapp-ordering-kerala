@@ -1,5 +1,60 @@
 [
   {
+    "id": "store-46581c42-752c-4b81-aeb4-95f8b3146137",
+    "slug": "centry-handlooms",
+    "name": "Centry handlooms",
+    "tagline": "",
+    "description": "",
+    "whatsappNumber": "919567139614",
+    "ownerEmail": "abdulsamadep7@gmail.com",
+    "ownerName": "Abdul Samad",
+    "ownerAvatar": "https://lh3.googleusercontent.com/a/ACg8ocIY39t_KwwqAz6msK_9exzinQURmJQ8whqDmfdz4tnyn9IPVg=s96-c",
+    "templateId": "modern-minimal",
+    "country": "IN",
+    "currency": "INR",
+    "locale": "ml",
+    "deliverySettings": {
+      "method": "both",
+      "feeMode": "chat",
+      "flatFee": 0,
+      "freeAboveThreshold": 0,
+      "paymentMethods": [
+        "chat"
+      ]
+    },
+    "products": [
+      {
+        "id": "prod-0c6ca1eb",
+        "name": "cotton",
+        "price": 2500,
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135345592-craft-woven-basket-wusU4dG8d7Gf9JTae396fGKmzB4HXv.jpg",
+        "description": "",
+        "unit": "",
+        "inStock": true
+      },
+      {
+        "id": "prod-ebb12a59",
+        "name": "cotton 1",
+        "price": 3500,
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135365695-craft-terracotta-planter-fKrBSZy2o9SPdiewqKJ4G1yRS5UM2g.jpg",
+        "description": "",
+        "unit": "",
+        "inStock": true
+      },
+      {
+        "id": "prod-12fbe119",
+        "name": "cotton 2",
+        "price": 1000,
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135378305-craft-macrame-wall-jxPDMaAw74vMLkRLSnF6ckUeCY389n.jpg",
+        "description": "",
+        "unit": "",
+        "inStock": true
+      }
+    ],
+    "createdAt": "2026-12-01T14:30:10.397Z",
+    "updatedAt": "2026-12-01T14:30:10.397Z"
+  },
+  {
     "id": "store-2b7b1c42-7f4c-410c-8238-b5db69267112",
     "slug": "hhhh",
     "name": "Hhhh",
