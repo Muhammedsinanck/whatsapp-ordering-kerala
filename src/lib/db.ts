@@ -282,7 +282,7 @@ const INITIAL_STORES: Store[] = [
     id: 'store-zari-handmade-jewels',
     slug: 'zari-handmade-jewels',
     name: 'Zari Handmade Jewels',
-    tagline: 'Handmade Kundan chokers, stone drops & minimalist daily jewellery',
+    tagline: 'Handmade pearl bridal necklaces, stone drops & minimalist daily jewellery',
     description: 'Boutique handmade festive and everyday jewellery crafted with pearls, emerald-cut stones, and anti-tarnish brass findings.',
     whatsappNumber: '918281096614',
     ownerEmail: 'ckmuhammedsinan@gmail.com',
@@ -302,8 +302,8 @@ const INITIAL_STORES: Store[] = [
     products: [
       {
         id: 'demo-jewel-1',
-        name: 'Kundan Pearl Choker & Jhumka Set',
-        description: 'Hand-assembled Kundan stone festive choker necklace paired with matching pearl jhumkas.',
+        name: 'Festive Gold & Pearl Bridal Necklace Set',
+        description: 'Handcrafted festive pearl-drop bridal necklace paired with matching jhumka earrings.',
         price: 1890,
         unit: 'Bridal Set',
         imageUrl: '/images/demos/jewel-bridal-bangles.jpg',

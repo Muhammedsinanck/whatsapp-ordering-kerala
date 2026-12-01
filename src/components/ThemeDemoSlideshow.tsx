@@ -163,7 +163,7 @@ export const DEMO_SLIDES: DemoSlide[] = [
   {
     slug: 'zari-handmade-jewels',
     storeName: 'Zari Handmade Jewels',
-    tagline: 'Handmade Kundan chokers, stone drops & minimalist daily jewellery',
+    tagline: 'Handmade pearl bridal necklaces, stone drops & minimalist daily jewellery',
     categoryLabel: 'Jewellery',
     emoji: '📿',
     currencySymbol: '₹',
@@ -171,7 +171,7 @@ export const DEMO_SLIDES: DemoSlide[] = [
     templateId: 'jewel-luxe',
     products: [
       {
-        name: 'Kundan Pearl Choker & Jhumka Set',
+        name: 'Festive Gold & Pearl Bridal Necklace Set',
         price: 1890,
         unit: 'Bridal Set',
         imageUrl: '/images/demos/jewel-bridal-bangles.jpg'
