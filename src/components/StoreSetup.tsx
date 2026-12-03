@@ -23,8 +23,7 @@ import {
   COUNTRIES,
   getCallingCodeForCountry,
   getCountryByCallingCode,
-  getCurrencyForCountry,
-  splitPhoneNumber
+  getCurrencyForCountry
 } from '@/lib/countries';
 import { TRANSLATIONS, getClientLanguage, setClientLanguage, type SupportedLanguage } from '@/lib/i18n';
 import { uploadProductImage } from '@/lib/image-upload';
@@ -122,16 +121,8 @@ export default function StoreSetup() {
         if (!active) return;
 
         setSignedIn(true);
-        const bizWhatsapp = result.businessWhatsapp ? '+' + result.businessWhatsapp : '';
-
-        if (bizWhatsapp) {
-          const split = splitPhoneNumber(bizWhatsapp);
-          setCallingCode(split.callingCode);
-          setNationalPhone(split.nationalNumber);
-        } else {
-          setCallingCode('+91');
-          setNationalPhone('');
-        }
+        setCallingCode('+91');
+        setNationalPhone('');
 
         setDraft({
           ...fresh,
@@ -139,7 +130,7 @@ export default function StoreSetup() {
           step: 'country',
           country: 'IN',
           currency: 'INR',
-          whatsappNumber: bizWhatsapp
+          whatsappNumber: ''
         });
       } catch {
         if (active) {
@@ -460,6 +451,15 @@ export default function StoreSetup() {
   const currentNameValid = Boolean(draft.productName.trim());
   const needsRemainingDetailsNudge = hasPhotoUploaded && (!currentNameValid || !currentPriceValid);
   const readyToHighlightAction = hasPhotoUploaded && currentNameValid && currentPriceValid;
+  const hasPendingProductInput = Boolean(
+    draft.productName.trim() || draft.productPrice.trim() || draft.productPhoto
+  );
+
+  const openStorePreview = () => {
+    if (!draft.products.length) return;
+    setPreviewCart((prev) => (prev.length > 0 ? prev : [{ product: draft.products[0], quantity: 1 }]));
+    void go('review');
+  };
 
   return (
     <main lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 pb-12">
@@ -727,18 +727,6 @@ export default function StoreSetup() {
                     <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
                       {copy.product} {Math.min(draft.products.length + 1, 10)}
                     </span>
-                    {draft.products.length >= 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPreviewCart((prev) => (prev.length > 0 ? prev : [{ product: draft.products[0], quantity: 1 }]));
-                          void go('review');
-                        }}
-                        className="text-xs font-extrabold text-emerald-700 hover:underline cursor-pointer"
-                      >
-                        {copy.previewNow} →
-                      </button>
-                    )}
                   </div>
 
                   {/* 1. Image Upload First (Optional, Camera + File) */}
@@ -827,7 +815,7 @@ export default function StoreSetup() {
                     <span>{copy.productNameLabel} *</span>
                     <input
                       type="text"
-                      required
+                      required={draft.products.length === 0 || hasPendingProductInput}
                       maxLength={100}
                       placeholder={copy.productNamePlaceholder}
                       value={draft.productName}
@@ -861,7 +849,7 @@ export default function StoreSetup() {
                         step="0.01"
                         min="0.01"
                         max={100000000}
-                        required
+                        required={draft.products.length === 0 || hasPendingProductInput}
                         placeholder="250"
                         value={draft.productPrice}
                         onChange={(e) => patch({ productPrice: e.target.value })}
@@ -872,9 +860,21 @@ export default function StoreSetup() {
                     </div>
                   </div>
 
-                  {/* Primary Action Button */}
+                  {/* Single Clear Primary Action (Never Two Preview Buttons) */}
                   <div className="grid gap-2 pt-1">
-                    {draft.products.length >= 2 ? (
+                    {draft.products.length >= 1 && !hasPendingProductInput ? (
+                      <button
+                        type="button"
+                        disabled={busy || uploadingPhoto}
+                        onClick={openStorePreview}
+                        className={primaryBtn}
+                      >
+                        <Rocket className="h-4 w-4" />
+                        <span>
+                          {copy.previewNow} ({draft.products.length}) →
+                        </span>
+                      </button>
+                    ) : draft.products.length >= 2 ? (
                       <button
                         type="submit"
                         disabled={busy || uploadingPhoto}
@@ -910,23 +910,6 @@ export default function StoreSetup() {
                     )}
                   </div>
                 </form>
-
-                {/* Direct Jump to Preview when >= 1 item saved */}
-                {draft.products.length >= 1 && (
-                  <button
-                    type="button"
-                    disabled={busy || uploadingPhoto}
-                    onClick={() => {
-                      setPreviewCart((prev) => (prev.length > 0 ? prev : [{ product: draft.products[0], quantity: 1 }]));
-                      void go('review');
-                    }}
-                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-3 text-sm font-extrabold text-white shadow-md transition-all cursor-pointer"
-                  >
-                    <span>
-                      {copy.previewNow} ({draft.products.length}) →
-                    </span>
-                  </button>
-                )}
               </div>
             )}
 
@@ -1087,14 +1070,14 @@ export default function StoreSetup() {
                     dir="ltr"
                     required
                     maxLength={15}
-                    placeholder="9876543210"
+                    placeholder="9000012345"
                     value={nationalPhone}
                     onChange={(e) => {
                       const digits = e.target.value.replace(/[^0-9]/g, '');
                       setNationalPhone(digits);
                       patch({ whatsappNumber: callingCode + digits });
                     }}
-                    className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-mono font-bold text-slate-900 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                    className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-mono font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
                   />
                 </div>
 

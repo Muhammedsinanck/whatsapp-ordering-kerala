@@ -642,7 +642,7 @@ export default function SellerStoreEditor({
                     <input
                       type="tel"
                       required
-                      placeholder="9876543210"
+                      placeholder="9000012345"
                       value={splitPhoneNumber(store.whatsappNumber).nationalNumber}
                       onChange={(e) => {
                         const code = splitPhoneNumber(store.whatsappNumber).callingCode;
@@ -652,7 +652,7 @@ export default function SellerStoreEditor({
                           whatsappNumber: code + rawDigits
                         });
                       }}
-                      className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none font-mono font-bold"
+                      className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none font-mono font-bold placeholder:text-slate-400 placeholder:font-normal"
                     />
                   </div>
                 </div>
