@@ -8,7 +8,6 @@ import ThemeDemoSlideshow from '@/components/ThemeDemoSlideshow';
 import {
   Sparkles,
   ArrowRight,
-  CheckCircle2,
   Store
 } from 'lucide-react';
 import { getClientLanguage, TRANSLATIONS, SupportedLanguage } from '@/lib/i18n';
@@ -166,48 +165,20 @@ export default function HomePage() {
               </a>
             </div>
           </div>
-
-          {/* Trust points */}
-          <div className="pt-6 border-t border-slate-100/80 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs font-semibold text-slate-600">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-              <span>{t.zeroCustomerLogin}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-              <span>{t.directWhatsAppOrders}</span>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-              <span>{t.permanentLinkFeature}</span>
-            </span>
-          </div>
         </div>
       </section>
 
-      {/* UNIFIED THEME & LIVE DEMO SLIDESHOW SHOWCASE */}
+      {/* UNIFIED SINGLE-SECTION MOBILE WALKTHROUGH */}
       <ThemeDemoSlideshow />
 
-      {/* Footer */}
-      <footer className="mt-auto py-10 border-t border-slate-200 bg-slate-100 text-slate-600 text-xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-start">
-          <div className="space-y-1">
-            <div className="font-extrabold text-slate-900 text-sm flex items-center justify-center sm:justify-start gap-1.5">
-              <span>Kada<span className="text-emerald-600">Link</span></span>
-              <span className="text-[10px] text-slate-400 font-normal">• {t.builtFor}</span>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              {s.footerDesc}
-            </p>
+      {/* Minimal Footer */}
+      <footer className="mt-auto py-6 border-t border-slate-200 bg-slate-100 text-slate-600 text-xs">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-start">
+          <div className="font-extrabold text-slate-900 text-xs flex items-center gap-1.5">
+            <span>Kada<span className="text-emerald-600">Link</span></span>
+            <span className="text-[11px] text-slate-500 font-normal">• {t.builtFor}</span>
           </div>
-
-          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 text-xs font-semibold">
-            <a href="#how-it-works" className="hover:text-emerald-700 transition-colors">
-              {t.howItWorks}
-            </a>
-            <a href="#demo-stores" className="hover:text-emerald-700 transition-colors">
-              {t.exploreDemos}
-            </a>
+          <div className="flex items-center gap-4 text-[11px] font-semibold">
             <Link href="/login" className="hover:text-emerald-700 transition-colors">
               {t.sellerLogin}
             </Link>

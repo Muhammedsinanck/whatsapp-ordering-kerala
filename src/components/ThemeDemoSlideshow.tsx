@@ -8,18 +8,16 @@ import { SHOWCASE_COPY } from '@/lib/showcase-copy';
 import type { TemplateId } from '@/types';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import {
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
   Plus,
-  ArrowRight,
   Sparkles,
   Lock,
   Check,
   CheckCheck,
   ShoppingBag,
   MapPin,
-  User
+  User,
+  Pause,
+  Play
 } from 'lucide-react';
 
 interface DemoProductPreview {
@@ -296,58 +294,34 @@ export default function ThemeDemoSlideshow() {
   const { lang } = useLanguage();
   const s = SHOWCASE_COPY[lang] || SHOWCASE_COPY.en;
   const [activeIndex, setActiveIndex] = useState(0);
-  const [direction, setDirection] = useState<'next' | 'prev'>('next');
   const [walkStage, setWalkStage] = useState<number>(0); // 0=Scroll, 1=Add to Cart, 2=Checkout, 3=WhatsApp Sent, 4=Owner Reply & Pay
-  const [selectedProdIdx, setSelectedProdIdx] = useState<number>(0);
-  const touchStartX = useRef<number | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
 
-  // Always auto-advance smoothly through all 5 mobile customer stages and all demo stores
+  // Stay inside the selected store section and slowly cycle through its 5 customer stages
   useEffect(() => {
+    if (isPaused) return;
     const timer = setTimeout(() => {
-      if (walkStage < 4) {
-        setWalkStage(walkStage + 1);
-      } else {
-        setDirection('next');
-        setActiveIndex((prevSlide) => (prevSlide + 1) % DEMO_SLIDES.length);
-        setSelectedProdIdx(0);
-        setWalkStage(0);
-      }
-    }, 2200);
+      setWalkStage((prev) => (prev + 1) % 5);
+    }, 4000);
     return () => clearTimeout(timer);
-  }, [activeIndex, walkStage]);
+  }, [walkStage, isPaused, activeIndex]);
 
   const slide = DEMO_SLIDES[activeIndex];
   const theme = TEMPLATES[slide.templateId];
-  const featuredProduct = slide.products[selectedProdIdx] || slide.products[0];
+  const featuredProduct = slide.products[0];
+  const activeDetail = s.stepDetails[walkStage] || s.stepDetails[0];
 
-  const goToSlide = (index: number) => {
-    setDirection(index >= activeIndex ? 'next' : 'prev');
+  const selectStore = (index: number) => {
     setActiveIndex(index);
     setWalkStage(0);
-    setSelectedProdIdx(0);
-  };
-
-  const handlePrev = () => {
-    setDirection('prev');
-    setActiveIndex((prev) => (prev - 1 + DEMO_SLIDES.length) % DEMO_SLIDES.length);
-    setWalkStage(0);
-    setSelectedProdIdx(0);
-  };
-
-  const handleNext = () => {
-    setDirection('next');
-    setActiveIndex((prev) => (prev + 1) % DEMO_SLIDES.length);
-    setWalkStage(0);
-    setSelectedProdIdx(0);
   };
 
   const formatMoney = (price: number) => `${slide.currencySymbol}${price.toLocaleString('en-IN')}`;
-  const localizedCategory = s.categories[slide.slug] || slide.categoryLabel;
 
   return (
     <section
       id="demo-stores"
-      className="relative py-12 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto w-full scroll-mt-20"
+      className="relative py-10 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full scroll-mt-20"
     >
       <div id="templates" className="scroll-mt-20" />
       <div id="themes" className="space-y-6 scroll-mt-20">
@@ -365,86 +339,112 @@ export default function ThemeDemoSlideshow() {
           </p>
         </div>
 
-        {/* Category Pills */}
+        {/* Manual Store Category Switcher (never auto-advances across sections) */}
         <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
           {DEMO_SLIDES.map((item, idx) => {
             const isActive = idx === activeIndex;
-            const itemTheme = TEMPLATES[item.templateId];
             return (
               <button
                 key={item.slug}
                 type="button"
-                onClick={() => goToSlide(idx)}
-                className={`relative overflow-hidden inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold transition-all duration-300 cursor-pointer border ${
+                onClick={() => selectStore(idx)}
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all duration-200 cursor-pointer border ${
                   isActive
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-md scale-[1.03]'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
                     : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
                 <span className="text-sm">{item.emoji}</span>
                 <span>{s.categories[item.slug] || item.categoryLabel}</span>
-                {isActive && (
-                  <span
-                    key={`prog-${activeIndex}`}
-                    style={{ backgroundColor: itemTheme.accentColor }}
-                    className="absolute inset-x-0 bottom-0 h-[3px] animate-progress-fill"
-                  />
-                )}
               </button>
             );
           })}
         </div>
 
-        {/* Interactive Stage */}
-        <div
-          className="relative"
-          onTouchStart={(e) => {
-            touchStartX.current = e.touches[0].clientX;
-          }}
-          onTouchEnd={(e) => {
-            if (touchStartX.current === null) return;
-            const delta = e.changedTouches[0].clientX - touchStartX.current;
-            touchStartX.current = null;
-            if (Math.abs(delta) > 45) {
-              if (delta < 0) handleNext();
-              else handlePrev();
-            }
-          }}
-        >
-          {/* Dynamic Theme Glow Backdrop */}
+        {/* Focused Single-Section Stage: Step Story + Mobile Animation (nothing unwanted below phone) */}
+        <div className="relative">
           <div
             aria-hidden="true"
             style={{ backgroundColor: theme.accentColor }}
-            className="pointer-events-none absolute -inset-3 sm:-inset-5 rounded-[2.5rem] opacity-15 blur-2xl transition-colors duration-700"
+            className="pointer-events-none absolute -inset-2 sm:-inset-4 rounded-[2.5rem] opacity-10 blur-2xl transition-colors duration-700"
           />
 
-          {/* Floating Desktop Arrows */}
-          <button
-            type="button"
-            onClick={handlePrev}
-            aria-label="Previous theme demo"
-            className="hidden lg:flex absolute -left-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 rounded-full bg-white/95 hover:bg-white border border-slate-200 shadow-lg items-center justify-center text-slate-800 hover:scale-110 active:scale-95 transition-all cursor-pointer"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </button>
+          <div className="relative rounded-3xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+            <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
+              {/* STEP EXPLANATION TRANSITION PANEL (Above phone on mobile, beside phone on desktop) */}
+              <div className="lg:col-span-6 p-5 sm:p-7 space-y-4 border-b lg:border-b-0 lg:border-e border-slate-200">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>
+                      {walkStage + 1} / {JOURNEY_STEPS.length} · {slide.emoji} {slide.storeName}
+                    </span>
+                  </span>
 
-          <button
-            type="button"
-            onClick={handleNext}
-            aria-label="Next theme demo"
-            className="hidden lg:flex absolute -right-5 top-1/2 -translate-y-1/2 z-20 h-11 w-11 rounded-full bg-white/95 hover:bg-white border border-slate-200 shadow-lg items-center justify-center text-slate-800 hover:scale-110 active:scale-95 transition-all cursor-pointer"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPaused((p) => !p)}
+                    aria-label={isPaused ? 'Play walkthrough' : 'Pause walkthrough'}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
+                  >
+                    {isPaused ? (
+                      <Play className="w-3 h-3 fill-slate-700" />
+                    ) : (
+                      <Pause className="w-3 h-3 fill-slate-700" />
+                    )}
+                    <span>{isPaused ? 'Play' : 'Pause'}</span>
+                  </button>
+                </div>
 
-          {/* Main Showcase Container */}
-          <div className="relative rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden">
-            <div
-              key={slide.slug}
-              className={`${direction === 'next' ? 'animate-slide-next' : 'animate-slide-prev'} grid grid-cols-1 lg:grid-cols-12 items-center`}
-            >
-              {/* LEFT: ANIMATED REAL-EXPERIENCE MOBILE PHONE WALKTHROUGH */}
-              <div className="lg:col-span-5 bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100 p-5 sm:p-7 flex flex-col items-center justify-center border-b lg:border-b-0 lg:border-r border-slate-200">
+                {/* Animated Text Transition Explaining What Each Step Represents */}
+                <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/70 via-white to-slate-50 p-4 sm:p-5 min-h-[120px] flex flex-col justify-between gap-3">
+                  <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1.5">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                      {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
+                    </p>
+                    <h3 className="text-lg sm:text-xl font-black text-slate-900 leading-snug">
+                      {activeDetail.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                      {activeDetail.desc}
+                    </p>
+                  </div>
+
+                  {!isPaused && (
+                    <div className="h-1 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        key={`bar-${walkStage}-${activeIndex}`}
+                        className="h-full bg-emerald-600 animate-progress-fill"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Compact Step Selector Pills */}
+                <div className="grid grid-cols-5 gap-1.5">
+                  {JOURNEY_STEPS.map((step, idx) => {
+                    const active = walkStage === step.id;
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => setWalkStage(step.id)}
+                        className={`rounded-xl px-1.5 py-2 text-center text-[10px] sm:text-[11px] font-bold border transition-all cursor-pointer truncate ${
+                          active
+                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                        title={s.steps[idx] || step.label}
+                      >
+                        {idx + 1}. {step.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* MOBILE PHONE ANIMATION (Final visual inside the showcase) */}
+              <div className="lg:col-span-6 bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100 p-5 sm:p-7 flex flex-col items-center justify-center">
                 {/* Mobile Phone Bezel */}
                 <div className="relative w-full max-w-[295px] h-[520px] rounded-[2.6rem] border-[7px] border-slate-900 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
                   {/* Dynamic Island / Speaker */}
@@ -485,7 +485,7 @@ export default function ThemeDemoSlideshow() {
                           {/* Product Cards in Mobile View */}
                           <div className="p-2.5 space-y-2.5">
                             {slide.products.map((prod, idx) => {
-                              const isTarget = idx === selectedProdIdx;
+                              const isTarget = idx === 0;
                               const isAdded = walkStage === 1 && isTarget;
                               return (
                                 <div
@@ -692,150 +692,6 @@ export default function ThemeDemoSlideshow() {
                   </div>
                 </div>
               </div>
-
-              {/* RIGHT: INTERACTIVE CONTROLS, WALKTHROUGH STEPS & STORE PRODUCTS */}
-              <div className="lg:col-span-7 p-5 sm:p-7 space-y-5">
-                {/* Theme & Store Intro */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        style={{ backgroundColor: theme.accentColor }}
-                        className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold text-white"
-                      >
-                        {theme.name} {s.themeSuffix}
-                      </span>
-                      <span className="text-xs font-bold text-slate-500">
-                        {localizedCategory} {s.demoSuffix}
-                      </span>
-                    </div>
-                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-                      {slide.emoji} {slide.storeName}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{slide.tagline}</p>
-                  </div>
-                </div>
-
-                {/* 5 Clickable Journey Walkthrough Step Pills */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                    <span>{s.flowTitle}</span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                    {JOURNEY_STEPS.map((step, idx) => {
-                      const active = walkStage === step.id;
-                      return (
-                        <button
-                          key={step.id}
-                          type="button"
-                          onClick={() => setWalkStage(step.id)}
-                          className={`rounded-xl px-2.5 py-2 text-start text-[11px] font-bold border transition-all cursor-pointer ${
-                            active
-                              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 shadow-2xs ring-2 ring-emerald-500/20'
-                              : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          {s.steps[idx] || step.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Real Product Preview Strip (Tap any item to preview ordering it in the phone) */}
-                <div className="space-y-2">
-                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    {s.tapProductHint}
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {slide.products.map((prod, idx) => {
-                      const isPicked = selectedProdIdx === idx;
-                      return (
-                        <button
-                          type="button"
-                          key={prod.name}
-                          onClick={() => {
-                            setSelectedProdIdx(idx);
-                            setWalkStage(1);
-                          }}
-                          className={`text-left rounded-2xl border p-2.5 flex sm:flex-col items-center sm:items-stretch gap-2.5 transition-all cursor-pointer ${
-                            isPicked
-                              ? 'border-emerald-600 bg-emerald-50/40 ring-2 ring-emerald-500/20 shadow-xs'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
-                          }`}
-                        >
-                          <img
-                            src={prod.imageUrl}
-                            alt={prod.name}
-                            className="w-14 h-14 sm:w-full sm:h-24 rounded-xl object-cover shrink-0 bg-slate-100"
-                          />
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <p className="font-bold text-slate-900 text-xs leading-snug line-clamp-2">{prod.name}</p>
-                            <p className="font-black text-emerald-800 text-xs">{formatMoney(prod.price)}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Direct Actions */}
-                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 pt-2 border-t border-slate-100">
-                  <Link
-                    href={`/store/${slide.slug}?demo=1`}
-                    className="sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-extrabold shadow-md transition-all"
-                  >
-                    <span>
-                      {[s.visitStorePrefix, localizedCategory, s.visitStoreSuffix].filter(Boolean).join(' ')}
-                    </span>
-                    <ExternalLink className="w-4 h-4 shrink-0" />
-                  </Link>
-                  <Link
-                    href="/signup"
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs sm:text-sm font-extrabold transition-colors"
-                  >
-                    <span>{s.createStore}</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Dots & Mobile Prev/Next Bar */}
-            <div className="bg-slate-50 border-t border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handlePrev}
-                aria-label={s.previous}
-                className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-slate-700 cursor-pointer shrink-0"
-              >
-                <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-                <span>{s.previous}</span>
-              </button>
-
-              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 justify-center">
-                {DEMO_SLIDES.map((item, idx) => (
-                  <button
-                    key={item.slug}
-                    type="button"
-                    aria-label={`Slide ${idx + 1}: ${s.categories[item.slug] || item.categoryLabel}`}
-                    onClick={() => goToSlide(idx)}
-                    className={`h-2 sm:h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
-                      idx === activeIndex ? 'w-5 sm:w-7 bg-emerald-700' : 'w-2 sm:w-2.5 bg-slate-300 hover:bg-slate-400'
-                    }`}
-                  />
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleNext}
-                aria-label={s.next}
-                className="h-9 px-2.5 sm:px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-slate-700 cursor-pointer shrink-0"
-              >
-                <span>{s.next}</span>
-                <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              </button>
             </div>
           </div>
         </div>

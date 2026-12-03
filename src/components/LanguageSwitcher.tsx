@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { LANGUAGES, SupportedLanguage, getClientLanguage, setClientLanguage } from '@/lib/i18n';
 import { Languages, ChevronDown, Check, Sparkles } from 'lucide-react';
 
@@ -12,10 +12,10 @@ interface LanguageSwitcherProps {
 }
 
 const SCRIPT_HINTS: Record<SupportedLanguage, { glyph: string; label: string }> = {
-  en: { glyph: 'A', label: 'A · English' },
-  ml: { glyph: 'അ', label: 'അ · മലയാളം' },
-  hi: { glyph: 'अ', label: 'अ · हिन्दी' },
-  ar: { glyph: 'ع', label: 'ع · العربية' }
+  en: { glyph: 'A', label: 'English' },
+  ml: { glyph: 'അ', label: 'മലയാളം' },
+  hi: { glyph: 'अ', label: 'हिन्दी' },
+  ar: { glyph: 'ع', label: 'العربية' }
 };
 
 export default function LanguageSwitcher({
@@ -44,30 +44,13 @@ export default function LanguageSwitcher({
     return () => window.removeEventListener('language-change', handleLangChange);
   }, []);
 
-  // Cycle across the OTHER scripts first so visitors immediately spot their own language
-  // right inside the switcher pill even before tapping it.
-  const cycleHints = useMemo(() => {
-    const others = LANGUAGES.filter((l) => l.code !== currentLang).map((l) => SCRIPT_HINTS[l.code]);
-    return [
-      ...others,
-      {
-        glyph: SCRIPT_HINTS[currentLang].glyph,
-        label: currentLang === 'en' ? 'Change Language' : SCRIPT_HINTS[currentLang].label
-      }
-    ];
-  }, [currentLang]);
-
   useEffect(() => {
     if (isOpen) return;
     const interval = setInterval(() => {
-      setHintIdx((prev) => (prev + 1) % cycleHints.length);
-    }, 1500);
+      setHintIdx((prev) => (prev + 1) % LANGUAGES.length);
+    }, 1800);
     return () => clearInterval(interval);
-  }, [cycleHints.length, isOpen]);
-
-  useEffect(() => {
-    setHintIdx(0);
-  }, [currentLang]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,7 +62,8 @@ export default function LanguageSwitcher({
   }, [isOpen]);
 
   const selected = LANGUAGES.find((l) => l.code === currentLang) || LANGUAGES[0];
-  const activeHint = cycleHints[hintIdx % cycleHints.length] || SCRIPT_HINTS.ml;
+  const cyclingOption = LANGUAGES[hintIdx % LANGUAGES.length] || LANGUAGES[0];
+  const activeHint = SCRIPT_HINTS[cyclingOption.code] || SCRIPT_HINTS.en;
   const isStorefront = variant === 'storefront';
 
   const handleSelect = (code: SupportedLanguage) => {
@@ -94,37 +78,35 @@ export default function LanguageSwitcher({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`group inline-flex items-center gap-1.5 sm:gap-2 rounded-2xl px-2 sm:px-2.5 py-1.5 transition-all duration-200 cursor-pointer select-none border ${
+        className={`group w-[136px] sm:w-[152px] h-10 inline-flex items-center justify-between gap-1.5 rounded-2xl px-2.5 transition-all duration-200 cursor-pointer select-none border shrink-0 ${
           isStorefront
             ? 'bg-white/95 hover:bg-white text-slate-900 border-white shadow-md ring-2 ring-emerald-400/50 hover:ring-emerald-400 active:scale-[0.98]'
             : 'bg-gradient-to-r from-emerald-50 via-white to-amber-50/70 hover:from-emerald-100/80 hover:via-white hover:to-amber-100/70 text-slate-900 border-emerald-300 hover:border-emerald-500 shadow-xs hover:shadow-md ring-1 ring-emerald-500/15 active:scale-[0.98]'
         }`}
-        aria-label={`Change language (${selected.name})`}
+        aria-label={`Select language (current: ${selected.name})`}
         aria-expanded={isOpen}
       >
-        {/* Catchy Translate Badge with Rotating Native Script Glyph */}
-        <span className="relative flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-sm group-hover:scale-105 transition-transform">
-          <Languages className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          <span
-            key={`glyph-${activeHint.glyph}`}
-            className="animate-lang-hint absolute -top-1 -right-1 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-amber-300 text-slate-950 text-[8.5px] font-black leading-none ring-2 ring-white shadow-2xs"
-          >
-            {activeHint.glyph}
+        <span className="flex items-center gap-2 min-w-0 flex-1">
+          {/* Fixed Translate Badge with Rotating Language Script Glyph */}
+          <span className="relative flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-2xs">
+            <Languages className="w-3.5 h-3.5" />
+            <span
+              key={`glyph-${activeHint.glyph}`}
+              className="animate-lang-hint absolute -top-1 -right-1 flex h-3.5 min-w-3.5 px-1 items-center justify-center rounded-full bg-amber-300 text-slate-950 text-[8px] font-black leading-none ring-2 ring-white shadow-2xs"
+            >
+              {activeHint.glyph}
+            </span>
           </span>
-        </span>
 
-        {/* Always-Visible Active Language + Animated Script Pill */}
-        <span className="flex flex-col items-start min-w-[78px] sm:min-w-[96px] leading-tight text-start">
-          <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-black text-slate-900 whitespace-nowrap">
-            <span>{selected.flag}</span>
-            <span>{selected.nativeName}</span>
-          </span>
-          <span
-            key={`hint-${activeHint.label}`}
-            className="animate-lang-hint inline-flex items-center gap-1 rounded-md bg-emerald-600/10 px-1.5 py-[1px] text-[9.5px] font-extrabold text-emerald-800 whitespace-nowrap mt-0.5"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <span>{activeHint.label}</span>
+          {/* Fixed-width rotating language options only (no current language pinned, no "Change Language") */}
+          <span className="min-w-0 flex-1 overflow-hidden">
+            <span
+              key={`opt-${cyclingOption.code}`}
+              lang={cyclingOption.code}
+              className="animate-lang-hint block truncate text-[11px] sm:text-xs font-extrabold text-slate-900"
+            >
+              {activeHint.label}
+            </span>
           </span>
         </span>
 
@@ -144,7 +126,7 @@ export default function LanguageSwitcher({
             <div className="px-3.5 py-2.5 bg-gradient-to-r from-emerald-50 to-teal-50 border-b border-emerald-100">
               <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-900">
                 <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Language · ഭാഷ · भाषा · اللغة</span>
+                <span>English · മലയാളം · हिन्दी · العربية</span>
               </div>
             </div>
 
