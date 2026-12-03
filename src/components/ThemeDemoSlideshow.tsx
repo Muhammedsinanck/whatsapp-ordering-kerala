@@ -9,7 +9,6 @@ import type { TemplateId } from '@/types';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import {
   Plus,
-  Sparkles,
   Lock,
   Check,
   CheckCheck,
@@ -17,7 +16,8 @@ import {
   MapPin,
   User,
   Pause,
-  Play
+  Play,
+  ChevronDown
 } from 'lucide-react';
 
 interface DemoProductPreview {
@@ -318,135 +318,115 @@ export default function ThemeDemoSlideshow() {
 
   const formatMoney = (price: number) => `${slide.currencySymbol}${price.toLocaleString('en-IN')}`;
 
+  const renderControls = (prefix: string) => (
+    <div className={`flex flex-col ${prefix === 'm' ? 'lg:hidden items-center gap-2.5 w-full max-w-[295px]' : 'hidden lg:flex items-start gap-4 pt-2'}`}>
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        {JOURNEY_STEPS.map((step) => {
+          const active = walkStage === step.id;
+          return (
+            <button
+              key={step.id}
+              type="button"
+              onClick={() => setWalkStage(step.id)}
+              aria-label={s.steps[step.id] || step.label}
+              className={`relative rounded-full transition-all duration-300 overflow-hidden cursor-pointer ${
+                prefix === 'm'
+                  ? `h-1.5 ${active ? 'w-8 bg-slate-200' : 'w-2 bg-slate-300'}`
+                  : `h-2 ${active ? 'w-10 bg-slate-200' : 'w-2.5 bg-slate-300 hover:bg-slate-400'}`
+              }`}
+            >
+              {active && !isPaused && (
+                <span
+                  key={`${prefix}bar-${walkStage}-${activeIndex}`}
+                  className="block h-full w-full bg-emerald-600 animate-progress-fill"
+                />
+              )}
+              {active && isPaused && <span className="block h-full w-full bg-emerald-600" />}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setIsPaused((p) => !p)}
+          aria-label={isPaused ? 'Play walkthrough' : 'Pause walkthrough'}
+          className={`inline-flex items-center justify-center rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer transition-colors ${
+            prefix === 'm' ? 'ml-1.5 h-6 w-6' : 'ml-2 h-7 w-7'
+          }`}
+        >
+          {isPaused ? (
+            <Play className={prefix === 'm' ? 'w-2.5 h-2.5 fill-slate-700' : 'w-3 h-3 fill-slate-700'} />
+          ) : (
+            <Pause className={prefix === 'm' ? 'w-2.5 h-2.5 fill-slate-700' : 'w-3 h-3 fill-slate-700'} />
+          )}
+        </button>
+      </div>
+
+      <div className="relative inline-flex items-center">
+        <select
+          aria-label="Choose demo category"
+          value={activeIndex}
+          onChange={(e) => selectStore(Number(e.target.value))}
+          className={`appearance-none rounded-full border border-slate-200 bg-white hover:border-slate-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${
+            prefix === 'm'
+              ? 'pl-3 pr-7 py-1 text-[11px] font-semibold text-slate-600'
+              : 'pl-3.5 pr-8 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs'
+          }`}
+        >
+          {DEMO_SLIDES.map((item, idx) => (
+            <option key={item.slug} value={idx}>
+              {prefix === 'm'
+                ? `${item.emoji} ${s.categories[item.slug] || item.categoryLabel}`
+                : `${item.emoji} ${s.categories[item.slug] || item.categoryLabel} — ${item.storeName}`}
+            </option>
+          ))}
+        </select>
+        <ChevronDown className={`${prefix === 'm' ? 'w-3 h-3 text-slate-400' : 'w-3.5 h-3.5 text-slate-500'} pointer-events-none absolute right-2.5`} />
+      </div>
+    </div>
+  );
+
   return (
     <section
       id="demo-stores"
-      className="relative py-10 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full scroll-mt-20"
+      className="relative py-10 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full scroll-mt-20"
     >
       <div id="templates" className="scroll-mt-20" />
-      <div id="themes" className="space-y-6 scroll-mt-20">
-        {/* Section Header */}
-        <div className="text-center space-y-2.5">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-3.5 py-1 rounded-full border border-emerald-200 shadow-2xs">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{s.badge}</span>
-          </span>
-          <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            {s.heading}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-            {s.subheading}
-          </p>
-        </div>
+      <div id="themes" className="space-y-6 sm:space-y-8 scroll-mt-20">
+        {/* Clean Minimal Heading */}
+        <h2 className="text-center text-2xl sm:text-4xl font-black text-slate-900 tracking-tight max-w-2xl mx-auto leading-tight">
+          {s.heading}
+        </h2>
 
-        {/* Manual Store Category Switcher (never auto-advances across sections) */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-          {DEMO_SLIDES.map((item, idx) => {
-            const isActive = idx === activeIndex;
-            return (
-              <button
-                key={item.slug}
-                type="button"
-                onClick={() => selectStore(idx)}
-                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all duration-200 cursor-pointer border ${
-                  isActive
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                    : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                <span className="text-sm">{item.emoji}</span>
-                <span>{s.categories[item.slug] || item.categoryLabel}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Focused Single-Section Stage: Step Story + Mobile Animation (nothing unwanted below phone) */}
-        <div className="relative">
-          <div
-            aria-hidden="true"
-            style={{ backgroundColor: theme.accentColor }}
-            className="pointer-events-none absolute -inset-2 sm:-inset-4 rounded-[2.5rem] opacity-10 blur-2xl transition-colors duration-700"
-          />
-
-          <div className="relative rounded-3xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-              {/* STEP EXPLANATION TRANSITION PANEL (Above phone on mobile, beside phone on desktop) */}
-              <div className="lg:col-span-6 p-5 sm:p-7 space-y-4 border-b lg:border-b-0 lg:border-e border-slate-200">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>
-                      {walkStage + 1} / {JOURNEY_STEPS.length} · {slide.emoji} {slide.storeName}
-                    </span>
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsPaused((p) => !p)}
-                    aria-label={isPaused ? 'Play walkthrough' : 'Pause walkthrough'}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0"
-                  >
-                    {isPaused ? (
-                      <Play className="w-3 h-3 fill-slate-700" />
-                    ) : (
-                      <Pause className="w-3 h-3 fill-slate-700" />
-                    )}
-                    <span>{isPaused ? 'Play' : 'Pause'}</span>
-                  </button>
-                </div>
-
-                {/* Animated Text Transition Explaining What Each Step Represents */}
-                <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/70 via-white to-slate-50 p-4 sm:p-5 min-h-[120px] flex flex-col justify-between gap-3">
-                  <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1.5">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
-                      {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
-                    </p>
-                    <h3 className="text-lg sm:text-xl font-black text-slate-900 leading-snug">
-                      {activeDetail.title}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      {activeDetail.desc}
-                    </p>
-                  </div>
-
-                  {!isPaused && (
-                    <div className="h-1 w-full rounded-full bg-slate-200 overflow-hidden">
-                      <div
-                        key={`bar-${walkStage}-${activeIndex}`}
-                        className="h-full bg-emerald-600 animate-progress-fill"
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Compact Step Selector Pills */}
-                <div className="grid grid-cols-5 gap-1.5">
-                  {JOURNEY_STEPS.map((step, idx) => {
-                    const active = walkStage === step.id;
-                    return (
-                      <button
-                        key={step.id}
-                        type="button"
-                        onClick={() => setWalkStage(step.id)}
-                        className={`rounded-xl px-1.5 py-2 text-center text-[10px] sm:text-[11px] font-bold border transition-all cursor-pointer truncate ${
-                          active
-                            ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                        title={s.steps[idx] || step.label}
-                      >
-                        {idx + 1}. {step.short}
-                      </button>
-                    );
-                  })}
-                </div>
+        {/* Airy Stage: Step Transition + Phone Animation */}
+        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-10 items-center">
+          {/* ANIMATED STEP CAPTION (Minimal above phone on mobile, airy left column on desktop) */}
+          <div className="lg:col-span-6 space-y-5">
+            <div className="min-h-[76px] lg:min-h-[124px] flex flex-col justify-center">
+              <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1.5 text-center lg:text-start">
+                <p className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-700">
+                  {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
+                </p>
+                <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
+                  {activeDetail.title}
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto lg:mx-0">
+                  {activeDetail.desc}
+                </p>
               </div>
+            </div>
 
-              {/* MOBILE PHONE ANIMATION (Final visual inside the showcase) */}
-              <div className="lg:col-span-6 bg-gradient-to-b from-slate-100 via-slate-50 to-slate-100 p-5 sm:p-7 flex flex-col items-center justify-center">
-                {/* Mobile Phone Bezel */}
-                <div className="relative w-full max-w-[295px] h-[520px] rounded-[2.6rem] border-[7px] border-slate-900 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
+            {renderControls('d')}
+          </div>
+
+          {/* MOBILE PHONE ANIMATION */}
+          <div className="lg:col-span-6 relative flex flex-col items-center justify-center gap-3.5">
+            <div
+              aria-hidden="true"
+              style={{ backgroundColor: theme.accentColor }}
+              className="pointer-events-none absolute inset-4 rounded-[3rem] opacity-15 blur-2xl transition-colors duration-700"
+            />
+            {/* Mobile Phone Bezel */}
+            <div className="relative w-full max-w-[295px] h-[520px] rounded-[2.6rem] border-[7px] border-slate-900 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
                   {/* Dynamic Island / Speaker */}
                   <div className="bg-slate-900 pt-2 pb-1.5 px-5 flex items-center justify-between text-[10px] font-bold text-white/80 shrink-0">
                     <span>9:41</span>
@@ -690,9 +670,9 @@ export default function ThemeDemoSlideshow() {
                   <div className="bg-slate-900 py-1.5 flex justify-center shrink-0">
                     <div className="h-1 w-24 rounded-full bg-white/30" />
                   </div>
-                </div>
-              </div>
             </div>
+
+            {renderControls('m')}
           </div>
         </div>
       </div>

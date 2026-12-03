@@ -84,23 +84,23 @@ export const SHOWCASE_COPY: Record<
     stepDetails: [
       {
         title: 'Customer opens your website link',
-        desc: 'They browse your products, photos, and clear prices right on their phone — no app download or "DM for price".'
+        desc: 'Browses products, photos, and prices — no app download needed.'
       },
       {
         title: 'Adds items with one tap',
-        desc: 'Tapping Add updates their cart bar immediately so they can pick multiple items in seconds.'
+        desc: 'Tapping Add updates their cart and subtotal instantly.'
       },
       {
-        title: 'Enters delivery details with zero login',
-        desc: 'No password or account needed — just their name and address, with the total calculated automatically.'
+        title: 'Quick checkout with zero login',
+        desc: 'Enters name and address cleanly — no account or OTP needed.'
       },
       {
-        title: 'Clean order arrives on your WhatsApp',
-        desc: 'You receive a neat WhatsApp message listing items, price, customer name, and delivery address.'
+        title: 'Order arrives on your WhatsApp',
+        desc: 'You get items, total price, and delivery address in one message.'
       },
       {
-        title: 'You confirm and collect payment',
-        desc: 'Reply inside the same WhatsApp chat to confirm delivery and share your UPI or payment link.'
+        title: 'You confirm and get paid',
+        desc: 'Reply right in WhatsApp to confirm and collect payment.'
       }
     ],
     categories: {
