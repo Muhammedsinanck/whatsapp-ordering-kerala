@@ -18,8 +18,6 @@ import {
   ExternalLink,
   ArrowLeft,
   ArrowRight,
-  Pause,
-  Play,
   MousePointerClick
 } from 'lucide-react';
 
@@ -239,18 +237,16 @@ export default function ThemeDemoSlideshow() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [walkStage, setWalkStage] = useState<number>(0); // 0=Scroll, 1=Add to Cart, 2=Checkout, 3=WhatsApp Sent, 4=Owner Reply & Pay
   const [holdCount, setHoldCount] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
 
-  // Calm, unhurried auto-advance inside selected theme; Pause gives full manual control
+  // Calm, unhurried auto-advance inside selected theme; lingers 9s after manual step change
   useEffect(() => {
-    if (isPaused) return;
     const delay = holdCount > 0 ? 9000 : 5500;
     const timer = setTimeout(() => {
       setHoldCount(0);
       setWalkStage((prev) => (prev + 1) % 5);
     }, delay);
     return () => clearTimeout(timer);
-  }, [walkStage, holdCount, activeIndex, isPaused]);
+  }, [walkStage, holdCount, activeIndex]);
 
   const slide = DEMO_SLIDES[activeIndex];
   const theme = TEMPLATES[slide.templateId];
@@ -290,15 +286,12 @@ export default function ThemeDemoSlideshow() {
                 : `h-2.5 ${active ? 'w-8 bg-emerald-600' : 'w-2.5 bg-slate-300 hover:bg-slate-400'}`
             }`}
           >
-            {prefix === 'm' && active && !isPaused && (
+            {prefix === 'm' && active && (
               <span
                 key={`${prefix}bar-${walkStage}-${activeIndex}-${holdCount}`}
                 style={{ animationDuration: holdCount > 0 ? '9000ms' : '5500ms' }}
                 className="block h-full w-full bg-emerald-600 animate-progress-fill"
               />
-            )}
-            {prefix === 'm' && active && isPaused && (
-              <span className="block h-full w-full bg-emerald-600" />
             )}
           </button>
         );
@@ -307,7 +300,7 @@ export default function ThemeDemoSlideshow() {
   );
 
   const renderNavControls = () => (
-    <div className="flex items-center justify-center lg:justify-start gap-2 flex-wrap">
+    <div className="flex items-center justify-center lg:justify-start gap-2.5 flex-wrap">
       <button
         type="button"
         onClick={() => selectStage(walkStage - 1)}
@@ -315,16 +308,6 @@ export default function ThemeDemoSlideshow() {
       >
         <PrevArrow className="w-4 h-4 shrink-0" />
         <span>{s.previous}</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setIsPaused((p) => !p)}
-        aria-label={isPaused ? 'Play walkthrough' : 'Pause walkthrough'}
-        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
-      >
-        {isPaused ? <Play className="w-3.5 h-3.5 text-emerald-700" /> : <Pause className="w-3.5 h-3.5" />}
-        <span>{isPaused ? 'Play' : 'Pause'}</span>
       </button>
 
       <button
@@ -701,7 +684,7 @@ export default function ThemeDemoSlideshow() {
                   </div>
             </div>
 
-            {/* Mobile Step Dots (with Progress Bar) + Back / Pause / Next Controls + Single Minimized Demo Link */}
+            {/* Mobile Step Dots (with Progress Bar) + Previous / Next Controls + Single Minimized Demo Link */}
             <div className="lg:hidden flex flex-col items-center gap-3 w-full">
               {renderStepDots('m')}
               {renderNavControls()}

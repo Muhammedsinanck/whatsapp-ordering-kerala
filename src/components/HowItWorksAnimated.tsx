@@ -10,8 +10,6 @@ import {
   Copy,
   Link2,
   MousePointerClick,
-  Pause,
-  Play,
   Share2,
   Sparkles,
   Store,
@@ -23,24 +21,22 @@ interface HowItWorksAnimatedProps {
   lang: SupportedLanguage;
 }
 
-/** Senior-friendly animated 3-step onboarding walkthrough with explicit Back/Next & Pause controls. */
+/** Senior-friendly animated 3-step onboarding walkthrough with explicit Back/Next controls. */
 export default function HowItWorksAnimated({ lang }: HowItWorksAnimatedProps) {
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
   const isRtl = lang === 'ar';
   const [activeStep, setActiveStep] = useState(0);
   const [holdCount, setHoldCount] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
 
-  // Calm auto-advance; pauses if user clicks Pause, or lingers 8s after manual interaction
+  // Calm auto-advance; lingers 8s after manual Back/Next tap before continuing
   useEffect(() => {
-    if (isPaused) return;
     const delay = holdCount > 0 ? 8000 : 5000;
     const timer = setTimeout(() => {
       setHoldCount(0);
       setActiveStep((prev) => (prev + 1) % 3);
     }, delay);
     return () => clearTimeout(timer);
-  }, [activeStep, holdCount, isPaused]);
+  }, [activeStep, holdCount]);
 
   const steps = [
     {
@@ -264,7 +260,7 @@ export default function HowItWorksAnimated({ lang }: HowItWorksAnimatedProps) {
               </div>
             </div>
 
-            {/* Bottom Senior-Friendly Controls: Back | Pause/Play | Next */}
+            {/* Bottom Senior-Friendly Controls: Back | Next */}
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -273,16 +269,6 @@ export default function HowItWorksAnimated({ lang }: HowItWorksAnimatedProps) {
               >
                 <PrevArrow className="w-4 h-4 shrink-0" />
                 <span>{t.back}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsPaused((p) => !p)}
-                aria-label={isPaused ? 'Resume automatic steps' : 'Pause automatic steps'}
-                className="inline-flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-bold transition-colors cursor-pointer"
-              >
-                {isPaused ? <Play className="w-3.5 h-3.5 text-emerald-700" /> : <Pause className="w-3.5 h-3.5" />}
-                <span>{isPaused ? 'Play' : 'Pause'}</span>
               </button>
 
               <button
