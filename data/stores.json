@@ -1,5 +1,264 @@
 [
   {
+    "id": "store-1796154104200-a96f0",
+    "slug": "malabar-handloom",
+    "name": "Malabar Handloom",
+    "tagline": "Exquisite handcrafted traditional cotton fabrics",
+    "description": "",
+    "whatsappNumber": "918281096614",
+    "ownerEmail": "abdulsamadep7@gmail.com",
+    "ownerName": "Abdul Samad",
+    "ownerAvatar": "https://lh3.googleusercontent.com/a/ACg8ocIY39t_KwwqAz6msK_9exzinQURmJQ8whqDmfdz4tnyn9IPVg=s96-c",
+    "templateId": "boutique-elegance",
+    "country": "IN",
+    "currency": "INR",
+    "locale": "en",
+    "deliverySettings": {
+      "method": "both",
+      "feeMode": "chat",
+      "flatFee": 0,
+      "freeAboveThreshold": 0,
+      "paymentMethods": [
+        "chat"
+      ]
+    },
+    "products": [
+      {
+        "id": "prod-1796154102563-0-9uw",
+        "name": "cotton fabric 1",
+        "description": "Pure traditional cotton fabric",
+        "price": 1200,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/ai-products/1796153925552-cotton-fabric-1-dWAQzT0qicvoTFRRcO0FWgdnSDwpya.jpg",
+        "inStock": true,
+        "category": "Fabrics"
+      },
+      {
+        "id": "prod-1796154102563-1-swz",
+        "name": "cotton fabric 2",
+        "description": "Handloom designer cotton fabric",
+        "price": 1500,
+        "unit": "Piece",
+        "imageUrl": "",
+        "inStock": true,
+        "category": "Fabrics"
+      },
+      {
+        "id": "prod-1796154102563-2-a1n",
+        "name": "cotton fabric 3",
+        "description": "Premium festive cotton fabric",
+        "price": 1800,
+        "unit": "Piece",
+        "imageUrl": "",
+        "inStock": true,
+        "category": "Fabrics"
+      },
+      {
+        "id": "prod-1796154102563-3-cvb",
+        "name": "fabric 2",
+        "description": "Handcrafted cotton fabric",
+        "price": 1400,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/ai-products/1796153977284-fabric-2-8eyKFwqlzibu4y3ljDbucSZttEGCWH.jpg",
+        "inStock": true,
+        "category": "Fabrics"
+      },
+      {
+        "id": "prod-1796154102563-4-jzo",
+        "name": "fabric 3",
+        "description": "Designer cotton fabric",
+        "price": 1600,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/ai-products/1796154022520-fabric-3-lNwtBYEZbYkUdFn3T1HFcKqcKPWo1X.jpg",
+        "inStock": true,
+        "category": "Fabrics"
+      }
+    ],
+    "createdAt": "2026-12-01T19:41:44.200Z",
+    "updatedAt": "2026-12-01T19:41:44.200Z"
+  },
+  {
+    "id": "store-1796153344288-hsh7d",
+    "slug": "sugar-crumb-bakery",
+    "name": "Sugar Crumb Bakery",
+    "tagline": "Freshly baked happiness delivered to your doorstep",
+    "description": "Handcrafted cakes, brownies, and desserts made with love.",
+    "whatsappNumber": "919876543210",
+    "ownerEmail": "abdulsamadep7@gmail.com",
+    "ownerName": "Abdul Samad",
+    "ownerAvatar": "https://lh3.googleusercontent.com/a/ACg8ocIY39t_KwwqAz6msK_9exzinQURmJQ8whqDmfdz4tnyn9IPVg=s96-c",
+    "templateId": "bakery-fresh",
+    "country": "IN",
+    "currency": "INR",
+    "locale": "en",
+    "deliverySettings": {
+      "method": "both",
+      "feeMode": "chat",
+      "flatFee": 0,
+      "freeAboveThreshold": 0,
+      "paymentMethods": [
+        "chat"
+      ]
+    },
+    "products": [
+      {
+        "id": "prod-1796153343781-0-txz",
+        "name": "Chocolate Truffle Cake",
+        "description": "Rich and decadent chocolate truffle cake.",
+        "price": 850,
+        "unit": "1 pc",
+        "imageUrl": "",
+        "inStock": true,
+        "category": "Cakes"
+      },
+      {
+        "id": "prod-1796153343781-1-qx7",
+        "name": "Brownie Box",
+        "description": "Fudgy, gooey chocolate brownies.",
+        "price": 350,
+        "unit": "box of 4",
+        "imageUrl": "",
+        "inStock": true,
+        "category": "Brownies"
+      }
+    ],
+    "createdAt": "2026-12-01T19:29:04.288Z",
+    "updatedAt": "2026-12-01T19:29:04.289Z"
+  },
+  {
+    "id": "store-dc12570c-12fa-4686-9bac-3e55e1b5c5ec",
+    "slug": "sinans",
+    "name": "Sinans",
+    "tagline": "",
+    "description": "",
+    "whatsappNumber": "918330804993",
+    "ownerEmail": "ayshack1234@gmail.com",
+    "ownerName": "Aysha Ck",
+    "ownerAvatar": "https://lh3.googleusercontent.com/a/ACg8ocK-ob3sB-ENt02v8RTIrIqb1yGE5_RCnPMqIDDBPzSkeXW3eQ=s96-c",
+    "templateId": "modern-minimal",
+    "country": "IN",
+    "currency": "INR",
+    "locale": "ml",
+    "deliverySettings": {
+      "method": "both",
+      "feeMode": "chat",
+      "flatFee": 0,
+      "freeAboveThreshold": 0,
+      "paymentMethods": [
+        "chat"
+      ]
+    },
+    "products": [
+      {
+        "id": "prod-984e0329",
+        "name": "Unnakaya",
+        "price": 15,
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796151510631-1000654365-CoTEneYLepZBHvI0CBod4uRGyK3c1Q.jpg",
+        "description": "",
+        "unit": "",
+        "inStock": true
+      }
+    ],
+    "createdAt": "2026-12-01T19:01:13.620Z",
+    "updatedAt": "2026-12-01T19:01:13.620Z"
+  },
+  {
+    "id": "store-e96c2c14-0778-4965-b276-1bc8fd6743f5",
+    "slug": "mariyam-cakes",
+    "name": "Mariyam cakes",
+    "tagline": "",
+    "description": "",
+    "whatsappNumber": "919526047501",
+    "ownerEmail": "thanveerhind@gmail.com",
+    "ownerName": "Mohammad Aahil",
+    "ownerAvatar": "https://lh3.googleusercontent.com/a/ACg8ocJMCpnnvD86UKBBiF82ghxuZj2DqH6i-_XtSWr1qnUf7AD0-g=s96-c",
+    "templateId": "kerala-heritage",
+    "country": "IN",
+    "currency": "INR",
+    "locale": "en",
+    "deliverySettings": {
+      "method": "both",
+      "feeMode": "chat",
+      "flatFee": 0,
+      "freeAboveThreshold": 0,
+      "paymentMethods": [
+        "chat"
+      ]
+    },
+    "products": [
+      {
+        "id": "prod-74e86211",
+        "name": "Chocolate  truffle",
+        "description": "",
+        "price": 850,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796148772372-1001088329-83k1zxJv8V5jmgHq6I2ftjCfvuSFW4.jpg",
+        "inStock": true,
+        "category": "General"
+      },
+      {
+        "id": "prod-597e0054",
+        "name": "Cho",
+        "description": "",
+        "price": 800,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796148909296-17961488945252444759262983104543-FdYwJx9TSJ5qgCX11dmuyYZUlxVAo8.jpg",
+        "inStock": true,
+        "category": "General"
+      },
+      {
+        "id": "prod-9fe323d9",
+        "name": "Chocolate truffle",
+        "description": "",
+        "price": 800,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796148993220-17961489803132091970459516657505-kHzhYZEwK8he6He79z54wD64E6LWwC.jpg",
+        "inStock": true,
+        "category": "General"
+      }
+    ],
+    "createdAt": "2026-12-01T18:00:24.165Z",
+    "updatedAt": "2026-12-01T18:35:47.100Z"
+  },
+  {
+    "id": "store-4e19a8ce-c14b-44fb-ab40-46259e2e17b8",
+    "slug": "mariyam-cake",
+    "name": "Mariyam cake",
+    "tagline": "",
+    "description": "",
+    "whatsappNumber": "91952604750",
+    "ownerEmail": "thanveerhind@gmail.com",
+    "ownerName": "Mohammad Aahil",
+    "ownerAvatar": "https://lh3.googleusercontent.com/a/ACg8ocJMCpnnvD86UKBBiF82ghxuZj2DqH6i-_XtSWr1qnUf7AD0-g=s96-c",
+    "templateId": "modern-minimal",
+    "country": "IN",
+    "currency": "INR",
+    "locale": "en",
+    "deliverySettings": {
+      "method": "both",
+      "feeMode": "chat",
+      "flatFee": 0,
+      "freeAboveThreshold": 0,
+      "paymentMethods": [
+        "chat"
+      ]
+    },
+    "products": [
+      {
+        "id": "prod-0b7b9e1c",
+        "name": "Chocolate  cake",
+        "price": 800,
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796147779821-1001088312-pNcgi0k2X0d2zcGgLzDt294PSKUmPm.jpg",
+        "description": "",
+        "unit": "",
+        "inStock": true
+      }
+    ],
+    "createdAt": "2026-12-01T17:58:27.072Z",
+    "updatedAt": "2026-12-01T18:20:05.623Z",
+    "closed": true
+  },
+  {
     "id": "store-46581c42-752c-4b81-aeb4-95f8b3146137",
     "slug": "centry-handlooms",
     "name": "Centry handlooms",
@@ -26,33 +285,36 @@
       {
         "id": "prod-0c6ca1eb",
         "name": "cotton",
-        "price": 2500,
-        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135345592-craft-woven-basket-wusU4dG8d7Gf9JTae396fGKmzB4HXv.jpg",
         "description": "",
-        "unit": "",
-        "inStock": true
+        "price": 2500,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135345592-craft-woven-basket-wusU4dG8d7Gf9JTae396fGKmzB4HXv.jpg",
+        "inStock": true,
+        "category": "General"
       },
       {
         "id": "prod-ebb12a59",
         "name": "cotton 1",
-        "price": 3500,
-        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135365695-craft-terracotta-planter-fKrBSZy2o9SPdiewqKJ4G1yRS5UM2g.jpg",
         "description": "",
-        "unit": "",
-        "inStock": true
+        "price": 3500,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135365695-craft-terracotta-planter-fKrBSZy2o9SPdiewqKJ4G1yRS5UM2g.jpg",
+        "inStock": true,
+        "category": "General"
       },
       {
         "id": "prod-12fbe119",
         "name": "cotton 2",
-        "price": 1000,
-        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135378305-craft-macrame-wall-jxPDMaAw74vMLkRLSnF6ckUeCY389n.jpg",
         "description": "",
-        "unit": "",
-        "inStock": true
+        "price": 1000,
+        "unit": "Piece",
+        "imageUrl": "https://ab1danlb7agiapas.public.blob.vercel-storage.com/uploads/products/1796135378305-craft-macrame-wall-jxPDMaAw74vMLkRLSnF6ckUeCY389n.jpg",
+        "inStock": true,
+        "category": "General"
       }
     ],
     "createdAt": "2026-12-01T14:30:10.397Z",
-    "updatedAt": "2026-12-01T14:30:10.397Z"
+    "updatedAt": "2026-12-01T17:52:02.358Z"
   },
   {
     "id": "store-2b7b1c42-7f4c-410c-8238-b5db69267112",
@@ -243,7 +505,7 @@
       }
     ],
     "createdAt": "2026-12-01T00:00:00.000Z",
-    "updatedAt": "2026-12-01T00:00:00.000Z"
+    "updatedAt": "2026-12-01T18:11:12.217Z"
   },
   {
     "id": "store-aira-boutique",
@@ -603,7 +865,7 @@
       }
     ],
     "createdAt": "2026-12-01T00:00:00.000Z",
-    "updatedAt": "2026-12-01T00:00:00.000Z"
+    "updatedAt": "2026-12-01T17:43:53.476Z"
   },
   {
     "id": "store-flawless-organics",
