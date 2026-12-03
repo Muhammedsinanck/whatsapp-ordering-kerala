@@ -1,25 +1,17 @@
-1. Phone number should be taken while store setting up 
-    1. Flow should be first google login if it is not login 
-    2. also if google login was clicked without store setup, then it should show front page 
-2. under Crafted Themes for Every  having so many widgets is confusing, so make it shorter section and simple
-3. during the onboarding flow , first it should ask google sign in then should ask for adding products , like product 1, product 2, product 3 etc 
-   , for each product adding page, show name , price, image upload in single question, rather than having in multiple 
-  once 3 procucts are uploaded, also atleast one product should be added and image is not mandatory, also once photo is uploaded, it should ask for please 
-  add remaining details to send your website to customer button blinking or whatever best appraoch
-   - then they will be able to add business whatsapp number, remove delivery or pick up option, because initially they will be contacting each other with buyer and 
-   decide, later if required we will add. Before adding product, 
+for change lanugage button it's size should not change and each time don't show the current language , it should be shown in the drop down menu, and in the changing texts, it should not show change language , 
+instead it should show the language options
 
-   before adding product ask whicih country their business is based , and give default as india 
-   in the product adding section in price , give option to change the price, default give it as rupees.
+there are some ui imrpovements that can be made 
+claim website , should be changed to create your website in few clicks 
+then share you website link to customers 
+received order through whatsapp 
+rephrase above 3 points and put such that customers can understand 
 
-   don't ask for delivery cost now , in code base you can just disable this part. it can be added later if required, first intention is to show them their website live such that they will have trust 
+change to whatch how customers order through your website 
 
-   in choose picture for product, give option for taking camera or  upload file follow the best industry standard 
+3 ticks mark is reptition so remove it 
 
-   preview & launch your store, current one should be revamped such that it will show direct buyer view and option to add more details, follow best industry standards
-   here 
+slow the video and don't automatically go to the next section it should stay in the one section 
+All sections after mobile animation is unwanted, but add one text transition such that what each step represents make the animation more better 
 
-   make the see yoru stores , product catalago, settings , theme section much better based on the best industry standards 
-
-   //important: The initial customers will be people who don't have much tecnical knowledge consider that point also. 
-
+think like principal front end engineer, principal product manager, principal engineer 
