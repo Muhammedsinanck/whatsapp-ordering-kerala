@@ -580,6 +580,7 @@ export default function GlobalSellerChatbot() {
             </select>
             <input
               type="password"
+              data-clarity-mask="true"
               value={customApiKey}
               onChange={(e) => setCustomApiKey(e.target.value)}
               placeholder="Optional API key"

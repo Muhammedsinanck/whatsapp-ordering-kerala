@@ -1066,6 +1066,7 @@ export default function StoreSetup() {
 
                   <input
                     type="tel"
+                    data-clarity-mask="true"
                     autoComplete="tel"
                     dir="ltr"
                     required

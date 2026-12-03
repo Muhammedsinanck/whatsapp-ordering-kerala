@@ -169,6 +169,7 @@ export default function AdminUsersPanel({
   return (
     <section
       aria-label="Login Users Management"
+      data-clarity-mask="true"
       className={`rounded-3xl border p-4 sm:p-6 shadow-xs space-y-4 min-w-0 ${ui.shell}`}
     >
       {/* Header */}

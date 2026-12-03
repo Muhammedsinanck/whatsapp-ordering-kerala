@@ -116,12 +116,12 @@ export default function CartDrawer({ isOpen, onClose, cart, store, locale, testO
         </> : stage==='checkout' ? <>
           <button type="button" className={control+' justify-self-start'} onClick={()=>go('cart')}>{t.back}</button>
           <form onSubmit={review} className="grid min-w-0 gap-4">
-            <label className="grid gap-1 text-sm font-semibold">{t.name}<input className={field} autoComplete="name" maxLength={100} value={name} onChange={e=>setName(e.target.value)} required/></label>
+            <label className="grid gap-1 text-sm font-semibold">{t.name}<input className={field} data-clarity-mask="true" autoComplete="name" maxLength={100} value={name} onChange={e=>setName(e.target.value)} required/></label>
             {options.length>1 && <fieldset className="flex flex-wrap gap-2">
               {options.map(value=><label key={value} className={control+' gap-2'}><input type="radio" name="fulfillment" checked={method===value} onChange={()=>setFulfillment(value)}/>{t[value]}</label>)}
             </fieldset>}
             {method==='delivery' ? <label className="grid gap-1 text-sm font-semibold">{t.address}
-              <textarea className={field} placeholder={t.addressHint} autoComplete="street-address" maxLength={300} rows={2} value={address} onChange={e=>setAddress(e.target.value)} required/>
+              <textarea className={field} data-clarity-mask="true" placeholder={t.addressHint} autoComplete="street-address" maxLength={300} rows={2} value={address} onChange={e=>setAddress(e.target.value)} required/>
             </label> : <p className="text-sm text-slate-600">{t.pickupInfo}</p>}
             {payments.length>1 ? <label className="grid gap-1 text-sm font-semibold">{t.payment}
               <select className={field} value={pay} onChange={e=>setPayment(e.target.value as typeof payment)}>
@@ -138,7 +138,7 @@ export default function CartDrawer({ isOpen, onClose, cart, store, locale, testO
         </> : <>
           <button type="button" className={control+' justify-self-start'} onClick={()=>go('checkout')}>{t.back}</button>
           <p className="break-words text-sm text-slate-600">{t.recipient} {store.name} {contact&&<bdi dir="ltr">+{contact}</bdi>}</p>
-          <pre className="whitespace-pre-wrap break-words rounded-xl bg-emerald-50 p-4 font-sans text-sm leading-relaxed">{message}</pre>
+          <pre data-clarity-mask="true" className="whitespace-pre-wrap break-words rounded-xl bg-emerald-50 p-4 font-sans text-sm leading-relaxed">{message}</pre>
           {testOrder ? <p className="rounded-xl border bg-slate-50 p-3 text-sm">{t.demo}</p> :
             contact ? <><p className="text-sm">{t.send}</p><a className={primary} href={'https://wa.me/'+contact+'?text='+encodeURIComponent(message)}
               target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>{t.opens}</a></> : <p className="text-sm text-rose-700">{t.noNumber}</p>}

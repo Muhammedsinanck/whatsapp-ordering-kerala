@@ -641,6 +641,7 @@ export default function SellerStoreEditor({
                     <Phone className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
+                      data-clarity-mask="true"
                       required
                       placeholder="9000012345"
                       value={splitPhoneNumber(store.whatsappNumber).nationalNumber}

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import GlobalSellerChatbot from '@/components/GlobalSellerChatbot';
+import MicrosoftClarity from '@/components/MicrosoftClarity';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -17,6 +18,7 @@ export default function RootLayout({
       <body className="min-h-screen flex flex-col antialiased">
         {children}
         <GlobalSellerChatbot />
+        <MicrosoftClarity />
       </body>
     </html>
   );
