@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAllStores, getStoresByOwner, getUserByEmail } from '@/lib/db';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
-import { isAdminEmail } from '@/lib/accounts';
+import { canAccessStoreAssistant, isAdminEmail } from '@/lib/accounts';
 import {
   buildSellerCopilotPrompt,
   runLocalCopilotFallback,
   sanitizeUnifiedCopilotOutput,
   type CreateDraftState
 } from '@/lib/store-assistant';
+import { estimateTokensFromText, recordAiUsageEvent } from '@/lib/ai-usage';
 
 interface HistoryTurn {
   role: 'user' | 'assistant';
@@ -19,6 +20,9 @@ export async function GET(request: NextRequest) {
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (session.role !== 'admin' || !canAccessStoreAssistant(session.email)) {
+    return NextResponse.json({ error: 'Store Assistant is enabled for admin accounts only.' }, { status: 403 });
   }
   return NextResponse.json({
     configured: {
@@ -31,12 +35,24 @@ export async function GET(request: NextRequest) {
 
 const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
 
+interface LlmCallResult {
+  parsed: Record<string, unknown>;
+  model: string;
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    thoughtsTokens: number;
+    totalTokens: number;
+    estimatedTokens: boolean;
+  };
+}
+
 async function callGeminiText(
   apiKey: string,
   systemPrompt: string,
   history: HistoryTurn[],
   message: string
-): Promise<Record<string, unknown>> {
+): Promise<LlmCallResult> {
   const contents = [
     ...history.slice(-8).map((h) => ({
       role: h.role === 'assistant' ? 'model' : 'user',
@@ -64,7 +80,38 @@ async function callGeminiText(
     if (res.ok) {
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-      return JSON.parse(rawText) as Record<string, unknown>;
+      const meta = data?.usageMetadata as
+        | {
+            promptTokenCount?: number;
+            candidatesTokenCount?: number;
+            thoughtsTokenCount?: number;
+            totalTokenCount?: number;
+          }
+        | undefined;
+
+      const hasUsage = typeof meta?.promptTokenCount === 'number' || typeof meta?.totalTokenCount === 'number';
+      const promptTokens = hasUsage
+        ? Number(meta?.promptTokenCount || 0)
+        : estimateTokensFromText(`${systemPrompt}\n${history.map((h) => h.text).join('\n')}\n${message}`);
+      const thoughtsTokens = Number(meta?.thoughtsTokenCount || 0);
+      const completionTokens = hasUsage
+        ? Number(meta?.candidatesTokenCount || 0) + thoughtsTokens
+        : estimateTokensFromText(rawText);
+      const totalTokens = hasUsage && typeof meta?.totalTokenCount === 'number'
+        ? Number(meta.totalTokenCount)
+        : promptTokens + completionTokens;
+
+      return {
+        parsed: JSON.parse(rawText) as Record<string, unknown>,
+        model: (typeof data?.modelVersion === 'string' && data.modelVersion) || model,
+        usage: {
+          promptTokens,
+          completionTokens,
+          thoughtsTokens,
+          totalTokens,
+          estimatedTokens: !hasUsage
+        }
+      };
     }
 
     const errText = await res.text();
@@ -82,7 +129,8 @@ async function callGroqText(
   systemPrompt: string,
   history: HistoryTurn[],
   message: string
-): Promise<Record<string, unknown>> {
+): Promise<LlmCallResult> {
+  const defaultModel = 'llama-3.3-70b-versatile';
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -90,7 +138,7 @@ async function callGroqText(
       Authorization: `Bearer ${apiKey}`
     },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: defaultModel,
       temperature: 0.3,
       response_format: { type: 'json_object' },
       messages: [
@@ -108,7 +156,31 @@ async function callGroqText(
 
   const data = await res.json();
   const rawText = data?.choices?.[0]?.message?.content || '{}';
-  return JSON.parse(rawText) as Record<string, unknown>;
+  const apiUsage = data?.usage as
+    | { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
+    | undefined;
+  const hasUsage = typeof apiUsage?.prompt_tokens === 'number' || typeof apiUsage?.total_tokens === 'number';
+  const promptTokens = hasUsage
+    ? Number(apiUsage?.prompt_tokens || 0)
+    : estimateTokensFromText(`${systemPrompt}\n${history.map((h) => h.text).join('\n')}\n${message}`);
+  const completionTokens = hasUsage
+    ? Number(apiUsage?.completion_tokens || 0)
+    : estimateTokensFromText(rawText);
+  const totalTokens = hasUsage && typeof apiUsage?.total_tokens === 'number'
+    ? Number(apiUsage.total_tokens)
+    : promptTokens + completionTokens;
+
+  return {
+    parsed: JSON.parse(rawText) as Record<string, unknown>,
+    model: (typeof data?.model === 'string' && data.model) || defaultModel,
+    usage: {
+      promptTokens,
+      completionTokens,
+      thoughtsTokens: 0,
+      totalTokens,
+      estimatedTokens: !hasUsage
+    }
+  };
 }
 
 export async function POST(request: NextRequest) {
@@ -116,12 +188,16 @@ export async function POST(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: 'Sign in required to use the Seller Assistant.' }, { status: 401 });
   }
+  if (session.role !== 'admin' || !canAccessStoreAssistant(session.email)) {
+    return NextResponse.json({ error: 'Store Assistant is enabled for admin accounts only.' }, { status: 403 });
+  }
 
   const limit = checkRateLimit(`ai:assistant:${session.email}:${getClientIp(request)}`, 30, 10 * 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSeconds, 'Assistant limit reached. Please wait a couple of minutes.');
   }
 
+  const requestStartMs = Date.now();
   try {
     const body = (await request.json()) as {
       message?: string;
@@ -180,39 +256,84 @@ export async function POST(request: NextRequest) {
         sellerName: user?.name || session.email.split('@')[0]
       });
 
-      let llmParsed: Record<string, unknown> | null = null;
+      let llmResult: LlmCallResult | null = null;
       let llmMode: 'groq' | 'gemini' | null = null;
+      let usingCustomKey = false;
 
       if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey) {
-        llmParsed = await callGroqText(groqKey, systemPrompt, history, message);
+        llmResult = await callGroqText(groqKey, systemPrompt, history, message);
         llmMode = 'groq';
+        usingCustomKey = Boolean(customKey && groqKey === customKey);
       } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
-        llmParsed = await callGeminiText(geminiKey, systemPrompt, history, message);
+        llmResult = await callGeminiText(geminiKey, systemPrompt, history, message);
         llmMode = 'gemini';
+        usingCustomKey = Boolean(customKey && geminiKey === customKey);
       }
 
-      if (llmParsed && llmMode) {
-        return NextResponse.json(
-          sanitizeUnifiedCopilotOutput({
-            stores,
-            activeStoreSlug: body.activeStoreSlug,
-            draftState,
-            parsed: llmParsed,
-            mode: llmMode
-          })
-        );
+      if (llmResult && llmMode) {
+        const output = sanitizeUnifiedCopilotOutput({
+          stores,
+          activeStoreSlug: body.activeStoreSlug,
+          draftState,
+          parsed: llmResult.parsed,
+          mode: llmMode
+        });
+
+        const logged = await recordAiUsageEvent({
+          userEmail: session.email,
+          storeSlug: body.activeStoreSlug,
+          kind: 'assistant',
+          provider: llmMode,
+          model: llmResult.model,
+          keySource: usingCustomKey ? 'custom' : 'platform',
+          promptTokens: llmResult.usage.promptTokens,
+          completionTokens: llmResult.usage.completionTokens,
+          thoughtsTokens: llmResult.usage.thoughtsTokens,
+          totalTokens: llmResult.usage.totalTokens,
+          imageCount: 0,
+          latencyMs: Date.now() - requestStartMs,
+          estimatedTokens: llmResult.usage.estimatedTokens
+        }).catch(() => null);
+
+        return NextResponse.json({
+          ...output,
+          usage: logged
+            ? {
+                provider: logged.provider,
+                model: logged.model,
+                promptTokens: logged.promptTokens,
+                completionTokens: logged.completionTokens,
+                totalTokens: logged.totalTokens,
+                estimatedInr: logged.estimatedInr
+              }
+            : undefined
+        });
       }
     }
 
-    return NextResponse.json(
-      runLocalCopilotFallback({
-        message,
-        stores,
-        activeStoreSlug: body.activeStoreSlug,
-        draftState,
-        origin
-      })
-    );
+    const fallbackOutput = runLocalCopilotFallback({
+      message,
+      stores,
+      activeStoreSlug: body.activeStoreSlug,
+      draftState,
+      origin
+    });
+
+    await recordAiUsageEvent({
+      userEmail: session.email,
+      storeSlug: body.activeStoreSlug,
+      kind: 'assistant',
+      provider: 'built-in',
+      model: 'local-rules-v1',
+      keySource: 'free',
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      imageCount: 0,
+      latencyMs: Date.now() - requestStartMs
+    }).catch(() => {});
+
+    return NextResponse.json(fallbackOutput);
   } catch (error) {
     console.error('Seller copilot error:', error);
     return NextResponse.json(

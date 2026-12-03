@@ -37,6 +37,7 @@
     "name": "Hashim C.K.",
     "phone": "971521194323",
     "avatar": "https://api.dicebear.com/7.x/initials/svg?seed=Hashim%20CK",
+    "role": "admin",
     "createdAt": "2026-11-28T00:00:00.000Z"
   },
   {
@@ -73,7 +74,35 @@
     "role": "seller",
     "createdAt": "2026-11-28T12:02:09.576Z",
     "businessWhatsapp": "918281096614",
-    "locale": "en"
+    "locale": "en",
+    "onboardingDraft": {
+      "id": "store-9334e8fa-386f-4a9f-a227-9c3ba95f93a6",
+      "step": "products",
+      "locale": "en",
+      "method": "both",
+      "feeMode": "chat",
+      "whatsappNumber": "918281096614",
+      "name": "malabar taste",
+      "tagline": "",
+      "description": "",
+      "country": "IN",
+      "currency": "INR",
+      "fee": "",
+      "productName": "",
+      "productPrice": "",
+      "productPhoto": "",
+      "products": [
+        {
+          "id": "prod-f3b96576",
+          "name": "test 1",
+          "price": 250,
+          "imageUrl": "",
+          "description": "",
+          "unit": "",
+          "inStock": true
+        }
+      ]
+    }
   },
   {
     "id": "usr-google-114418714524932427217",

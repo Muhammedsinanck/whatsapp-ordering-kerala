@@ -10,6 +10,8 @@ import GoogleSignInModal from '@/components/GoogleSignInModal';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import UserProfileMenu from '@/components/UserProfileMenu';
 import SellerStoreEditor from '@/components/SellerStoreEditor';
+import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
+import AdminUsersPanel from '@/components/AdminUsersPanel';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 import {
@@ -214,6 +216,15 @@ export default function DashboardPage() {
             </Link>
             <div className="flex items-center gap-2 text-xs sm:text-sm shrink-0">
               <LanguageSwitcher />
+              {isPlatformAdmin(user) && (
+                <Link
+                  href="/admin"
+                  className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-bold transition-all"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Admin</span>
+                </Link>
+              )}
               <UserProfileMenu
                 user={user}
                 lang={lang}
@@ -356,6 +367,21 @@ export default function DashboardPage() {
                 <Plus size={18} />
                 <span>{d.newStoreBtn}</span>
               </Link>
+            </div>
+          )}
+
+          {/* AI Token Usage Analysis */}
+          <div className="pt-2">
+            <AiTokenUsagePanel
+              defaultScope="mine"
+              allowScopeToggle={isPlatformAdmin(user)}
+            />
+          </div>
+
+          {/* Admin-only Login Users Directory & Deletion */}
+          {isPlatformAdmin(user) && (
+            <div className="pt-2">
+              <AdminUsersPanel theme="light" />
             </div>
           )}
         </div>

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
+import { isPlatformAdmin } from '@/lib/auth';
 import { GoogleUser, Store } from '@/types';
 import {
   applyAssistantActions,
@@ -145,7 +146,7 @@ export default function GlobalSellerChatbot() {
   }, [serverKeys.gemini, serverKeys.groq]);
 
   useEffect(() => {
-    if (!isOpen || !user) return;
+    if (!isOpen || !isPlatformAdmin(user)) return;
     void fetch('/api/ai/assistant', { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
@@ -158,8 +159,8 @@ export default function GlobalSellerChatbot() {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages.length, thinking, isOpen]);
 
-  // Only show floating Seller Chatbot when a seller/admin is signed in
-  if (!user) return null;
+  // Show Store Assistant only for approved admin accounts (ckmuhammedsinan@gmail.com & hashimck7@gmail.com)
+  if (!isPlatformAdmin(user)) return null;
 
   const hasRealKeyReady =
     provider !== 'built-in' && (serverKeys.groq || serverKeys.gemini || Boolean(customApiKey.trim()));
@@ -205,6 +206,7 @@ export default function GlobalSellerChatbot() {
       }
 
       if (data.draftState) setDraftState(data.draftState);
+      window.dispatchEvent(new CustomEvent('kadalink-ai-usage-changed'));
 
       setMessages((prev) => [
         ...prev,
@@ -355,7 +357,8 @@ export default function GlobalSellerChatbot() {
         body: JSON.stringify({
           productName: photoPrompt.productName,
           category: photoPrompt.category,
-          storeName: photoPrompt.targetType === 'create_draft' ? draftState.name : photoPrompt.storeSlug
+          storeName: photoPrompt.targetType === 'create_draft' ? draftState.name : photoPrompt.storeSlug,
+          storeSlug: photoPrompt.storeSlug || activeStoreSlug
         })
       });
       const data = await res.json();
@@ -363,6 +366,7 @@ export default function GlobalSellerChatbot() {
         setErrorMsg(data.error || 'Could not generate AI image.');
         return;
       }
+      window.dispatchEvent(new CustomEvent('kadalink-ai-usage-changed'));
       await attachResolvedPhoto(msgId, photoPrompt, data.url, 'AI studio photo');
     } catch {
       setErrorMsg('Network error generating image.');

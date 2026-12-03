@@ -3,6 +3,7 @@ import path from 'path';
 import { Store, User } from '@/types';
 import { del, list, put } from '@vercel/blob';
 import { checkPassword } from '@/lib/session';
+import { isAdminEmail } from '@/lib/accounts';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
@@ -636,17 +637,22 @@ function sanitizeLoadedStores(stores: Store[]): { items: Store[]; mutated: boole
 function sanitizeLoadedUsers(users: User[]): { users: User[]; mutated: boolean } {
   let mutated = false;
   const cleaned = users.map((u) => {
-    if (typeof u.password !== 'string') return u;
+    let next = u;
+    if (isAdminEmail(u.email) && u.role !== 'admin') {
+      mutated = true;
+      next = { ...next, role: 'admin' };
+    }
+    if (typeof next.password !== 'string') return next;
     const isWeak =
-      !u.password.startsWith('scrypt:') ||
-      checkPassword('password123', u.password) ||
-      checkPassword('secretpassword', u.password);
+      !next.password.startsWith('scrypt:') ||
+      checkPassword('password123', next.password) ||
+      checkPassword('secretpassword', next.password);
     if (isWeak) {
       mutated = true;
-      const { password: _removed, ...rest } = u;
+      const { password: _removed, ...rest } = next;
       return rest;
     }
-    return u;
+    return next;
   });
   return { users: cleaned, mutated };
 }

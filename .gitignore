@@ -10,3 +10,4 @@ node_modules
 .env.development
 .env*
 *.tsbuildinfo
+data/ai-usage.json

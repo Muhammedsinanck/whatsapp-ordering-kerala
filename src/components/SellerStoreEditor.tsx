@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { Store, Product, TemplateId } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import ShareStoreModal from '@/components/ShareStoreModal';
+import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
 import { formatPrice } from '@/lib/commerce';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
@@ -27,6 +28,7 @@ import {
   Camera,
   MessageCircle,
   Shield,
+  Cpu,
   X
 } from 'lucide-react';
 
@@ -82,7 +84,7 @@ interface SellerStoreEditorProps {
   saveError: string;
   isAdminMode?: boolean;
   adminUsers?: Array<{ id: string; email: string; name: string }>;
-  initialTab?: 'products' | 'settings' | 'template';
+  initialTab?: 'products' | 'settings' | 'template' | 'ai-usage';
 }
 
 export default function SellerStoreEditor({
@@ -99,7 +101,7 @@ export default function SellerStoreEditor({
   const { lang, isRTL } = useLanguage();
   const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
 
-  const [activeTab, setActiveTab] = useState<'products' | 'settings' | 'template'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'products' | 'settings' | 'template' | 'ai-usage'>(initialTab);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -340,6 +342,19 @@ export default function SellerStoreEditor({
         >
           <Palette className="w-4 h-4" />
           <span>{d.tabThemes} ({TEMPLATES[store.templateId]?.name || ''})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('ai-usage')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'ai-usage'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Cpu className="w-4 h-4" />
+          <span>{d.tabAiUsage}</span>
         </button>
       </div>
 
@@ -758,6 +773,15 @@ export default function SellerStoreEditor({
             })}
           </div>
         </div>
+      )}
+
+      {/* TAB 4: AI TOKEN USAGE ANALYSIS */}
+      {activeTab === 'ai-usage' && (
+        <AiTokenUsagePanel
+          defaultScope="mine"
+          allowScopeToggle={isAdminMode}
+          storeSlugFilter={store.slug}
+        />
       )}
 
       {/* Product Add / Edit Modal */}

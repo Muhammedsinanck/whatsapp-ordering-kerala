@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { getStoredUser, clearStoredUser, isPlatformAdmin } from '@/lib/auth';
 import { GoogleUser, Store } from '@/types';
 import SellerStoreEditor from '@/components/SellerStoreEditor';
+import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
+import AdminUsersPanel from '@/components/AdminUsersPanel';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -603,6 +605,15 @@ export default function AdminPage() {
           </div>
         </section>
 
+        {/* Platform AI Token Usage Analysis */}
+        <AiTokenUsagePanel
+          defaultScope="all"
+          allowScopeToggle={true}
+          theme="dark"
+          title="Platform AI Token & Cost Analysis"
+          subtitle="Live tokens, AI image generation & INR cost breakdown across all sellers"
+        />
+
         {/* Stores Table Header & Filter */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -759,6 +770,18 @@ export default function AdminPage() {
             </div>
           </div>
         </section>
+
+        {/* Registered & Login Users Directory */}
+        <AdminUsersPanel
+          theme="dark"
+          onUsersChanged={(remainingCount, deletedStoresCount) => {
+            if (deletedStoresCount > 0) {
+              void fetchAdminData();
+            } else {
+              setStats((prev) => (prev ? { ...prev, totalUsers: remainingCount } : prev));
+            }
+          }}
+        />
       </main>
 
       {/* DELETE STORE SAFETY MODAL */}

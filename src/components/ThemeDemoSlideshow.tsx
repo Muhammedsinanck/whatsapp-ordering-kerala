@@ -15,7 +15,12 @@ import {
   ShoppingBag,
   MapPin,
   User,
-  ExternalLink
+  ExternalLink,
+  ArrowLeft,
+  ArrowRight,
+  Pause,
+  Play,
+  MousePointerClick
 } from 'lucide-react';
 
 interface DemoProductPreview {
@@ -229,26 +234,30 @@ const JOURNEY_STEPS = [
 ];
 
 export default function ThemeDemoSlideshow() {
-  const { lang } = useLanguage();
+  const { lang, isRTL } = useLanguage();
   const s = SHOWCASE_COPY[lang] || SHOWCASE_COPY.en;
   const [activeIndex, setActiveIndex] = useState(0);
   const [walkStage, setWalkStage] = useState<number>(0); // 0=Scroll, 1=Add to Cart, 2=Checkout, 3=WhatsApp Sent, 4=Owner Reply & Pay
   const [holdCount, setHoldCount] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
 
-  // Stay inside the selected store section at a calm pace; linger 9s after a step tap before continuing
+  // Calm, unhurried auto-advance inside selected theme; Pause gives full manual control
   useEffect(() => {
+    if (isPaused) return;
     const delay = holdCount > 0 ? 9000 : 5500;
     const timer = setTimeout(() => {
       setHoldCount(0);
       setWalkStage((prev) => (prev + 1) % 5);
     }, delay);
     return () => clearTimeout(timer);
-  }, [walkStage, holdCount, activeIndex]);
+  }, [walkStage, holdCount, activeIndex, isPaused]);
 
   const slide = DEMO_SLIDES[activeIndex];
   const theme = TEMPLATES[slide.templateId];
   const featuredProduct = slide.products[0];
   const activeDetail = s.stepDetails[walkStage] || s.stepDetails[0];
+  const PrevArrow = isRTL ? ArrowRight : ArrowLeft;
+  const NextArrow = isRTL ? ArrowLeft : ArrowRight;
 
   const selectStore = (index: number) => {
     setActiveIndex(index);
@@ -257,7 +266,7 @@ export default function ThemeDemoSlideshow() {
   };
 
   const selectStage = (stage: number) => {
-    setWalkStage(stage);
+    setWalkStage((stage + 5) % 5);
     setHoldCount((c) => c + 1);
   };
 
@@ -265,7 +274,7 @@ export default function ThemeDemoSlideshow() {
   const localizedCategory = s.categories[slide.slug] || slide.categoryLabel;
 
   const renderStepDots = (prefix: string) => (
-    <div className={`flex items-center gap-1.5 sm:gap-2 ${prefix === 'm' ? 'lg:hidden justify-center' : 'hidden lg:flex'}`}>
+    <div className="flex items-center justify-center lg:justify-start gap-1.5 sm:gap-2">
       {JOURNEY_STEPS.map((step) => {
         const active = walkStage === step.id;
         return (
@@ -274,22 +283,58 @@ export default function ThemeDemoSlideshow() {
             type="button"
             onClick={() => selectStage(step.id)}
             aria-label={s.steps[step.id] || step.label}
+            aria-current={active ? 'step' : undefined}
             className={`relative rounded-full transition-all duration-300 overflow-hidden cursor-pointer ${
               prefix === 'm'
-                ? `h-1.5 ${active ? 'w-8 bg-slate-200' : 'w-2 bg-slate-300'}`
-                : `h-2 ${active ? 'w-7 bg-emerald-600' : 'w-2 bg-slate-300 hover:bg-slate-400'}`
+                ? `h-2 ${active ? 'w-9 bg-slate-200' : 'w-2.5 bg-slate-300'}`
+                : `h-2.5 ${active ? 'w-8 bg-emerald-600' : 'w-2.5 bg-slate-300 hover:bg-slate-400'}`
             }`}
           >
-            {prefix === 'm' && active && (
+            {prefix === 'm' && active && !isPaused && (
               <span
                 key={`${prefix}bar-${walkStage}-${activeIndex}-${holdCount}`}
                 style={{ animationDuration: holdCount > 0 ? '9000ms' : '5500ms' }}
                 className="block h-full w-full bg-emerald-600 animate-progress-fill"
               />
             )}
+            {prefix === 'm' && active && isPaused && (
+              <span className="block h-full w-full bg-emerald-600" />
+            )}
           </button>
         );
       })}
+    </div>
+  );
+
+  const renderNavControls = () => (
+    <div className="flex items-center justify-center lg:justify-start gap-2 flex-wrap">
+      <button
+        type="button"
+        onClick={() => selectStage(walkStage - 1)}
+        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 text-xs sm:text-sm font-bold shadow-2xs transition-all cursor-pointer"
+      >
+        <PrevArrow className="w-4 h-4 shrink-0" />
+        <span>{s.previous}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setIsPaused((p) => !p)}
+        aria-label={isPaused ? 'Play walkthrough' : 'Pause walkthrough'}
+        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-colors cursor-pointer"
+      >
+        {isPaused ? <Play className="w-3.5 h-3.5 text-emerald-700" /> : <Pause className="w-3.5 h-3.5" />}
+        <span>{isPaused ? 'Play' : 'Pause'}</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => selectStage(walkStage + 1)}
+        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer"
+      >
+        <span>{s.next}</span>
+        <NextArrow className="w-4 h-4 shrink-0" />
+      </button>
     </div>
   );
 
@@ -343,34 +388,40 @@ export default function ThemeDemoSlideshow() {
 
         {/* Clean Airy Focal Stage: Animated Step Caption + Phone Preview */}
         <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-10 items-center min-w-0">
-          {/* LEFT: Selected Theme Label + Animated Step Caption */}
+          {/* LEFT: Selected Theme Label + Animated Step Caption + Friendly Controls */}
           <div className="min-w-0 lg:col-span-6 space-y-4">
-            <div className="min-h-[68px] lg:min-h-[104px] flex flex-col justify-center">
-              <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1 text-center lg:text-start">
-                <p className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-700">
-                  {theme.name} · {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
-                </p>
-                <h3 className="text-base sm:text-2xl font-black text-slate-900 leading-snug">
+            <div className="min-h-[76px] lg:min-h-[112px] flex flex-col justify-center">
+              <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1.5 text-center lg:text-start">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-extrabold text-emerald-800">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>
+                    {walkStage + 1} / 5 · {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
+                  </span>
+                </div>
+                <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
                   {activeDetail.title}
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto lg:mx-0">
+                <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-md mx-auto lg:mx-0">
                   {activeDetail.desc}
                 </p>
               </div>
             </div>
 
-            {/* Desktop Step Dots + Open Full Demo Store CTA */}
-            <div className="hidden lg:flex items-center justify-between gap-4 pt-1">
-              {renderStepDots('d')}
-              <Link
-                href={`/store/${slide.slug}?demo=1`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-all shrink-0"
-              >
-                <span>
-                  {[s.visitStorePrefix, localizedCategory, s.visitStoreSuffix].filter(Boolean).join(' ')}
-                </span>
-                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-              </Link>
+            {/* Desktop Controls + Dots + Single Minimized Demo Link */}
+            <div className="hidden lg:flex flex-col items-start gap-3 pt-1">
+              {renderNavControls()}
+              <div className="flex items-center justify-between gap-4 w-full max-w-md pt-0.5">
+                {renderStepDots('d')}
+                <Link
+                  href={`/store/${slide.slug}?demo=1`}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 underline decoration-slate-300 underline-offset-4 transition-colors shrink-0"
+                >
+                  <span>
+                    {[s.visitStorePrefix, localizedCategory].filter(Boolean).join(' ')}
+                  </span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </Link>
+              </div>
             </div>
           </div>
 
@@ -476,6 +527,12 @@ export default function ThemeDemoSlideshow() {
                                             </>
                                           )}
                                         </span>
+                                        {isAdded && (
+                                          <MousePointerClick
+                                            aria-hidden="true"
+                                            className="w-4 h-4 text-slate-900 fill-white drop-shadow absolute -bottom-2.5 -right-2 animate-finger-tap"
+                                          />
+                                        )}
                                       </div>
                                     </div>
                                   </div>
@@ -561,6 +618,10 @@ export default function ThemeDemoSlideshow() {
                             <WhatsAppIcon />
                             <span>{s.placeOrderWhatsapp}</span>
                           </div>
+                          <MousePointerClick
+                            aria-hidden="true"
+                            className="w-5 h-5 text-slate-900 fill-white drop-shadow absolute -bottom-1 right-3 animate-finger-tap"
+                          />
                         </div>
                       </div>
                     )}
@@ -640,16 +701,20 @@ export default function ThemeDemoSlideshow() {
                   </div>
             </div>
 
-            {renderStepDots('m')}
-            <Link
-              href={`/store/${slide.slug}?demo=1`}
-              className="lg:hidden inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold shadow-2xs"
-            >
-              <span>
-                {[s.visitStorePrefix, localizedCategory, s.visitStoreSuffix].filter(Boolean).join(' ')}
-              </span>
-              <ExternalLink className="w-3 h-3 shrink-0" />
-            </Link>
+            {/* Mobile Step Dots (with Progress Bar) + Back / Pause / Next Controls + Single Minimized Demo Link */}
+            <div className="lg:hidden flex flex-col items-center gap-3 w-full">
+              {renderStepDots('m')}
+              {renderNavControls()}
+              <Link
+                href={`/store/${slide.slug}?demo=1`}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 underline decoration-slate-300 underline-offset-4 transition-colors"
+              >
+                <span>
+                  {[s.visitStorePrefix, localizedCategory].filter(Boolean).join(' ')}
+                </span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </Link>
+            </div>
           </div>
         </div>
       </div>

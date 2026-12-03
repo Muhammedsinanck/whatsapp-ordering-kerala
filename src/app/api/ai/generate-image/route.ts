@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
+import { canAccessStoreAssistant } from '@/lib/accounts';
+import { recordAiUsageEvent } from '@/lib/ai-usage';
 
 async function persistImageBuffer(
   buffer: ArrayBuffer,
@@ -33,6 +35,9 @@ export async function POST(request: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: 'Sign in required to generate product photos.' }, { status: 401 });
   }
+  if (session.role !== 'admin' || !canAccessStoreAssistant(session.email)) {
+    return NextResponse.json({ error: 'AI image generation is enabled for admin accounts only.' }, { status: 403 });
+  }
 
   const ip = getClientIp(request);
   const burstLimit = checkRateLimit(`ai:image:10m:${session.email}:${ip}`, 10, 10 * 60 * 1000);
@@ -44,10 +49,12 @@ export async function POST(request: NextRequest) {
     return rateLimitResponse(dailyLimit.retryAfterSeconds, 'Daily AI image limit reached. Please upload photos directly.');
   }
 
+  const requestStartMs = Date.now();
   try {
     const body = (await request.json()) as {
       productName?: string;
       storeName?: string;
+      storeSlug?: string;
       category?: string;
       customPrompt?: string;
     };
@@ -57,6 +64,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Product name is required to generate an image.' }, { status: 400 });
     }
 
+    const storeSlug = typeof body.storeSlug === 'string' ? body.storeSlug.trim().slice(0, 100) : undefined;
     const customPrompt = typeof body.customPrompt === 'string' ? body.customPrompt.trim().slice(0, 400) : '';
     const safeCategory = typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '';
     const prompt =
@@ -64,6 +72,28 @@ export async function POST(request: NextRequest) {
       `Clean appetizing studio product photograph of homemade ${productName}${
         safeCategory ? ` (${safeCategory})` : ''
       }, artisanal warm lighting, aesthetic minimal background, sharp focus, square composition`;
+
+    const finishImageResponse = async (
+      buffer: ArrayBuffer,
+      mimeType: string,
+      provider: 'cloudflare-flux' | 'pollinations-flux'
+    ) => {
+      const url = await persistImageBuffer(buffer, mimeType, productName);
+      await recordAiUsageEvent({
+        userEmail: session.email,
+        storeSlug,
+        kind: 'image',
+        provider,
+        model: provider === 'cloudflare-flux' ? '@cf/black-forest-labs/flux-1-schnell' : 'pollinations-flux',
+        keySource: provider === 'cloudflare-flux' ? 'platform' : 'free',
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        imageCount: 1,
+        latencyMs: Date.now() - requestStartMs
+      }).catch(() => {});
+      return NextResponse.json({ url, provider });
+    };
 
     // Option 1: Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell — ~$0.00063/img, 10,000 free neurons/day)
     const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -87,17 +117,15 @@ export async function POST(request: NextRequest) {
           const cfJson = (await cfRes.json()) as { result?: { image?: string } };
           if (cfJson.result?.image) {
             const buf = Buffer.from(cfJson.result.image, 'base64');
-            const url = await persistImageBuffer(
+            return await finishImageResponse(
               buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
               'image/jpeg',
-              productName
+              'cloudflare-flux'
             );
-            return NextResponse.json({ url, provider: 'cloudflare-flux' });
           }
         } else {
           const buf = await cfRes.arrayBuffer();
-          const url = await persistImageBuffer(buf, contentType || 'image/png', productName);
-          return NextResponse.json({ url, provider: 'cloudflare-flux' });
+          return await finishImageResponse(buf, contentType || 'image/png', 'cloudflare-flux');
         }
       }
     }
@@ -121,8 +149,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Generated image was empty. Please retry.' }, { status: 502 });
     }
 
-    const url = await persistImageBuffer(imgBuffer, mimeType, productName);
-    return NextResponse.json({ url, provider: 'pollinations-flux' });
+    return await finishImageResponse(imgBuffer, mimeType, 'pollinations-flux');
   } catch (error) {
     console.error('AI image generation error:', error);
     return NextResponse.json(

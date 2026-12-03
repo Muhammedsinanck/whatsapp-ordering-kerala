@@ -46,6 +46,7 @@ const en = {
   tabProducts: 'Products & Catalog',
   tabSettings: 'Store Settings',
   tabThemes: 'Website Themes',
+  tabAiUsage: 'AI Usage',
 
   // Products Tab & Modal
   productsFor: 'Products for',
@@ -155,6 +156,7 @@ export const DASHBOARD_COPY: Record<SupportedLanguage, DashboardCopy> = {
     tabProducts: 'ഉൽപ്പന്നങ്ങൾ',
     tabSettings: 'സ്റ്റോർ സെറ്റിംഗ്‌സ്',
     tabThemes: 'വെബ്‌സൈറ്റ് തീമുകൾ',
+    tabAiUsage: 'AI ഉപയോഗം',
 
     productsFor: 'ഉൽപ്പന്നങ്ങൾ:',
     productsSub: 'ഫോട്ടോകൾ ചേർക്കാം, സ്റ്റോക്ക് നിലയും വിലയും അപ്ഡേറ്റ് ചെയ്യാം.',
@@ -255,6 +257,7 @@ export const DASHBOARD_COPY: Record<SupportedLanguage, DashboardCopy> = {
     tabProducts: 'प्रोडक्ट्स और कैटलॉग',
     tabSettings: 'स्टोर सेटिंग्स',
     tabThemes: 'वेबसाइट थीम्स',
+    tabAiUsage: 'AI टोकन उपयोग',
 
     productsFor: 'प्रोडक्ट्स:',
     productsSub: 'फ़ोटो के साथ आइटम जोड़ें, स्टॉक और कीमतें अपडेट करें।',
@@ -355,6 +358,7 @@ export const DASHBOARD_COPY: Record<SupportedLanguage, DashboardCopy> = {
     tabProducts: 'المنتجات والكتالوج',
     tabSettings: 'إعدادات المتجر',
     tabThemes: 'قوالب التصميم',
+    tabAiUsage: 'استهلاك AI',
 
     productsFor: 'المنتجات لـ',
     productsSub: 'أضف منتجات مع الصور وحدّث الأسعار وحالة التوفر.',
