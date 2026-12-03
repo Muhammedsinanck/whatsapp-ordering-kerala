@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { TEMPLATES } from '@/lib/templates';
 import { useLanguage } from '@/lib/i18n';
@@ -15,9 +15,7 @@ import {
   ShoppingBag,
   MapPin,
   User,
-  Pause,
-  Play,
-  ChevronDown
+  ExternalLink
 } from 'lucide-react';
 
 interface DemoProductPreview {
@@ -71,32 +69,32 @@ export const DEMO_SLIDES: DemoSlide[] = [
     ]
   },
   {
-    slug: 'aira-boutique',
-    storeName: 'Aira Handloom Boutique',
-    tagline: 'Kasavu sarees, chikankari kurtis & festive ethnic wear',
-    categoryLabel: 'Dresses',
-    emoji: '👗',
+    slug: 'aura-botanica',
+    storeName: 'Aura Botanica',
+    tagline: 'Small-batch botanical serums, clay masks & cold-pressed soaps',
+    categoryLabel: 'Skincare',
+    emoji: '🌿',
     currencySymbol: '₹',
-    sampleCustomerAddress: 'Thalassery Road, Kannur',
+    sampleCustomerAddress: 'Panampilly Nagar, Kochi',
     templateId: 'boutique-elegance',
     products: [
       {
-        name: 'Kerala Kasavu Handloom Saree',
-        price: 2450,
-        unit: 'With Blouse',
-        imageUrl: '/images/demos/dress-kasavu-saree.jpg'
+        name: 'Sandalwood & Vetiver Glow Elixir',
+        price: 540,
+        unit: '30 ml',
+        imageUrl: '/images/demos/skin-vetiver-serum.jpg'
       },
       {
-        name: 'Rose Chikankari Cotton Kurti',
-        price: 1190,
-        unit: 'M / L / XL',
-        imageUrl: '/images/demos/dress-chikankari-kurti.jpg'
+        name: 'Aloe & Green Tea Gel Moisturizer',
+        price: 380,
+        unit: '100 gm',
+        imageUrl: '/images/demos/skin-aloe-gel.jpg'
       },
       {
-        name: 'Champagne Silk Dupatta Set',
-        price: 1650,
-        unit: 'Free Size',
-        imageUrl: '/images/demos/dress-silk-dupatta.jpg'
+        name: 'Pink Kaolin Floral Clay Mask',
+        price: 420,
+        unit: '80 gm',
+        imageUrl: '/images/demos/skin-clay-mask.jpg'
       }
     ]
   },
@@ -191,66 +189,6 @@ export const DEMO_SLIDES: DemoSlide[] = [
     ]
   },
   {
-    slug: 'jumping-cliff',
-    storeName: 'Jumping Cliff',
-    tagline: 'Lightweight slings, totes & crossbody bags designed for movement',
-    categoryLabel: 'Bags',
-    emoji: '👜',
-    currencySymbol: 'AED ',
-    sampleCustomerAddress: 'Al Barsha 1, Dubai',
-    templateId: 'modern-minimal',
-    products: [
-      {
-        name: 'Stride Tote Bag',
-        price: 179,
-        unit: '1 Unit',
-        imageUrl: '/images/jumping-cliff/stride-tote-bag-1.jpg'
-      },
-      {
-        name: 'Chroma Carry Tote Bag',
-        price: 169,
-        unit: '1 Unit',
-        imageUrl: '/images/jumping-cliff/chroma-carry-tote-bag-3.jpg'
-      },
-      {
-        name: 'Bold Bloom Sling Bag',
-        price: 129,
-        unit: '1 Unit',
-        imageUrl: '/images/jumping-cliff/bold-bloom-sling-bag-7.jpg'
-      }
-    ]
-  },
-  {
-    slug: 'flawless-organics',
-    storeName: 'Flawless Organics',
-    tagline: 'Cold-pressed skincare serums, whipped body butter & rose mist',
-    categoryLabel: 'Skincare',
-    emoji: '✨',
-    currencySymbol: '₹',
-    sampleCustomerAddress: 'Panampilly Nagar, Kochi',
-    templateId: 'boutique-elegance',
-    products: [
-      {
-        name: 'Organic Lash & Brow Growth Serum',
-        price: 349,
-        unit: '10 ml',
-        imageUrl: '/images/flawless-organics/lash-brow-growth-serum.jpg'
-      },
-      {
-        name: 'Whipped Shea & Mango Body Butter',
-        price: 449,
-        unit: '150 gm',
-        imageUrl: '/images/flawless-organics/whipped-body-butter.jpg'
-      },
-      {
-        name: 'Kumkumadi Radiance Face Oil',
-        price: 599,
-        unit: '30 ml',
-        imageUrl: '/images/flawless-organics/kumkumadi-face-oil.jpg'
-      }
-    ]
-  },
-  {
     slug: 'malabar-heritage-kitchen',
     storeName: 'Malabar Heritage Kitchen',
     tagline: 'Homemade pickles, coconut oil banana chips & whole spices',
@@ -295,16 +233,17 @@ export default function ThemeDemoSlideshow() {
   const s = SHOWCASE_COPY[lang] || SHOWCASE_COPY.en;
   const [activeIndex, setActiveIndex] = useState(0);
   const [walkStage, setWalkStage] = useState<number>(0); // 0=Scroll, 1=Add to Cart, 2=Checkout, 3=WhatsApp Sent, 4=Owner Reply & Pay
-  const [isPaused, setIsPaused] = useState(false);
+  const [holdCount, setHoldCount] = useState(0);
 
-  // Stay inside the selected store section and slowly cycle through its 5 customer stages
+  // Stay inside the selected store section at a calm pace; linger 9s after a step tap before continuing
   useEffect(() => {
-    if (isPaused) return;
+    const delay = holdCount > 0 ? 9000 : 5500;
     const timer = setTimeout(() => {
+      setHoldCount(0);
       setWalkStage((prev) => (prev + 1) % 5);
-    }, 4000);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [walkStage, isPaused, activeIndex]);
+  }, [walkStage, holdCount, activeIndex]);
 
   const slide = DEMO_SLIDES[activeIndex];
   const theme = TEMPLATES[slide.templateId];
@@ -314,99 +253,104 @@ export default function ThemeDemoSlideshow() {
   const selectStore = (index: number) => {
     setActiveIndex(index);
     setWalkStage(0);
+    setHoldCount(0);
+  };
+
+  const selectStage = (stage: number) => {
+    setWalkStage(stage);
+    setHoldCount((c) => c + 1);
   };
 
   const formatMoney = (price: number) => `${slide.currencySymbol}${price.toLocaleString('en-IN')}`;
+  const localizedCategory = s.categories[slide.slug] || slide.categoryLabel;
 
-  const renderControls = (prefix: string) => (
-    <div className={`flex flex-col ${prefix === 'm' ? 'lg:hidden items-center gap-2.5 w-full max-w-[295px]' : 'hidden lg:flex items-start gap-4 pt-2'}`}>
-      <div className="flex items-center gap-1.5 sm:gap-2">
-        {JOURNEY_STEPS.map((step) => {
-          const active = walkStage === step.id;
-          return (
-            <button
-              key={step.id}
-              type="button"
-              onClick={() => setWalkStage(step.id)}
-              aria-label={s.steps[step.id] || step.label}
-              className={`relative rounded-full transition-all duration-300 overflow-hidden cursor-pointer ${
-                prefix === 'm'
-                  ? `h-1.5 ${active ? 'w-8 bg-slate-200' : 'w-2 bg-slate-300'}`
-                  : `h-2 ${active ? 'w-10 bg-slate-200' : 'w-2.5 bg-slate-300 hover:bg-slate-400'}`
-              }`}
-            >
-              {active && !isPaused && (
-                <span
-                  key={`${prefix}bar-${walkStage}-${activeIndex}`}
-                  className="block h-full w-full bg-emerald-600 animate-progress-fill"
-                />
-              )}
-              {active && isPaused && <span className="block h-full w-full bg-emerald-600" />}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setIsPaused((p) => !p)}
-          aria-label={isPaused ? 'Play walkthrough' : 'Pause walkthrough'}
-          className={`inline-flex items-center justify-center rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer transition-colors ${
-            prefix === 'm' ? 'ml-1.5 h-6 w-6' : 'ml-2 h-7 w-7'
-          }`}
-        >
-          {isPaused ? (
-            <Play className={prefix === 'm' ? 'w-2.5 h-2.5 fill-slate-700' : 'w-3 h-3 fill-slate-700'} />
-          ) : (
-            <Pause className={prefix === 'm' ? 'w-2.5 h-2.5 fill-slate-700' : 'w-3 h-3 fill-slate-700'} />
-          )}
-        </button>
-      </div>
-
-      <div className="relative inline-flex items-center">
-        <select
-          aria-label="Choose demo category"
-          value={activeIndex}
-          onChange={(e) => selectStore(Number(e.target.value))}
-          className={`appearance-none rounded-full border border-slate-200 bg-white hover:border-slate-300 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${
-            prefix === 'm'
-              ? 'pl-3 pr-7 py-1 text-[11px] font-semibold text-slate-600'
-              : 'pl-3.5 pr-8 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs'
-          }`}
-        >
-          {DEMO_SLIDES.map((item, idx) => (
-            <option key={item.slug} value={idx}>
-              {prefix === 'm'
-                ? `${item.emoji} ${s.categories[item.slug] || item.categoryLabel}`
-                : `${item.emoji} ${s.categories[item.slug] || item.categoryLabel} — ${item.storeName}`}
-            </option>
-          ))}
-        </select>
-        <ChevronDown className={`${prefix === 'm' ? 'w-3 h-3 text-slate-400' : 'w-3.5 h-3.5 text-slate-500'} pointer-events-none absolute right-2.5`} />
-      </div>
+  const renderStepDots = (prefix: string) => (
+    <div className={`flex items-center gap-1.5 sm:gap-2 ${prefix === 'm' ? 'lg:hidden justify-center' : 'hidden lg:flex'}`}>
+      {JOURNEY_STEPS.map((step) => {
+        const active = walkStage === step.id;
+        return (
+          <button
+            key={step.id}
+            type="button"
+            onClick={() => selectStage(step.id)}
+            aria-label={s.steps[step.id] || step.label}
+            className={`relative rounded-full transition-all duration-300 overflow-hidden cursor-pointer ${
+              prefix === 'm'
+                ? `h-1.5 ${active ? 'w-8 bg-slate-200' : 'w-2 bg-slate-300'}`
+                : `h-2 ${active ? 'w-7 bg-emerald-600' : 'w-2 bg-slate-300 hover:bg-slate-400'}`
+            }`}
+          >
+            {prefix === 'm' && active && (
+              <span
+                key={`${prefix}bar-${walkStage}-${activeIndex}-${holdCount}`}
+                style={{ animationDuration: holdCount > 0 ? '9000ms' : '5500ms' }}
+                className="block h-full w-full bg-emerald-600 animate-progress-fill"
+              />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
+
+  const renderThemeChip = (item: DemoSlide, idx: number) => {
+    const isActive = idx === activeIndex;
+    const itemTheme = TEMPLATES[item.templateId];
+    const catName = s.categories[item.slug] || item.categoryLabel;
+
+    return (
+      <button
+        key={item.slug}
+        type="button"
+        onClick={() => selectStore(idx)}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all duration-150 cursor-pointer max-w-full ${
+          isActive
+            ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
+            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+        }`}
+      >
+        <span
+          aria-hidden="true"
+          style={{ backgroundColor: itemTheme.accentColor }}
+          className="h-2.5 w-2.5 rounded-full shrink-0 ring-1 ring-black/10"
+        />
+        <span className="truncate">{item.emoji} {catName}</span>
+      </button>
+    );
+  };
 
   return (
     <section
       id="demo-stores"
-      className="relative py-10 sm:py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full scroll-mt-20"
+      className="relative overflow-hidden py-10 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full scroll-mt-20"
     >
       <div id="templates" className="scroll-mt-20" />
-      <div id="themes" className="space-y-6 sm:space-y-8 scroll-mt-20">
-        {/* Clean Minimal Heading */}
-        <h2 className="text-center text-2xl sm:text-4xl font-black text-slate-900 tracking-tight max-w-2xl mx-auto leading-tight">
-          {s.heading}
-        </h2>
+      <div
+        id="themes"
+        className="space-y-5 sm:space-y-6 scroll-mt-20 min-w-0"
+      >
+        {/* Minimal Centered Heading */}
+        <div className="text-center space-y-3 max-w-2xl mx-auto">
+          <h2 className="text-xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
+            {s.heading}
+          </h2>
 
-        {/* Airy Stage: Step Transition + Phone Animation */}
-        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-10 items-center">
-          {/* ANIMATED STEP CAPTION (Minimal above phone on mobile, airy left column on desktop) */}
-          <div className="lg:col-span-6 space-y-5">
-            <div className="min-h-[76px] lg:min-h-[124px] flex flex-col justify-center">
-              <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1.5 text-center lg:text-start">
+          {/* Ultra-Compact Theme Pill Strip (Minimal Space, Zero Overflow) */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {DEMO_SLIDES.map((item, idx) => renderThemeChip(item, idx))}
+          </div>
+        </div>
+
+        {/* Clean Airy Focal Stage: Animated Step Caption + Phone Preview */}
+        <div className="relative grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-10 items-center min-w-0">
+          {/* LEFT: Selected Theme Label + Animated Step Caption */}
+          <div className="min-w-0 lg:col-span-6 space-y-4">
+            <div className="min-h-[68px] lg:min-h-[104px] flex flex-col justify-center">
+              <div key={`${slide.slug}-${walkStage}`} className="animate-step-caption space-y-1 text-center lg:text-start">
                 <p className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-700">
-                  {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
+                  {theme.name} · {s.steps[walkStage] || JOURNEY_STEPS[walkStage].label}
                 </p>
-                <h3 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug">
+                <h3 className="text-base sm:text-2xl font-black text-slate-900 leading-snug">
                   {activeDetail.title}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto lg:mx-0">
@@ -415,18 +359,42 @@ export default function ThemeDemoSlideshow() {
               </div>
             </div>
 
-            {renderControls('d')}
+            {/* Desktop Step Dots + Open Full Demo Store CTA */}
+            <div className="hidden lg:flex items-center justify-between gap-4 pt-1">
+              {renderStepDots('d')}
+              <Link
+                href={`/store/${slide.slug}?demo=1`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-all shrink-0"
+              >
+                <span>
+                  {[s.visitStorePrefix, localizedCategory, s.visitStoreSuffix].filter(Boolean).join(' ')}
+                </span>
+                <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              </Link>
+            </div>
           </div>
 
-          {/* MOBILE PHONE ANIMATION */}
-          <div className="lg:col-span-6 relative flex flex-col items-center justify-center gap-3.5">
+          {/* RIGHT: MOBILE PHONE ANIMATION */}
+          <div className="min-w-0 lg:col-span-6 relative flex flex-col items-center justify-center gap-3.5">
             <div
               aria-hidden="true"
               style={{ backgroundColor: theme.accentColor }}
               className="pointer-events-none absolute inset-4 rounded-[3rem] opacity-15 blur-2xl transition-colors duration-700"
             />
             {/* Mobile Phone Bezel */}
-            <div className="relative w-full max-w-[295px] h-[520px] rounded-[2.6rem] border-[7px] border-slate-900 bg-slate-900 shadow-2xl overflow-hidden flex flex-col">
+            <div
+              onClick={() => setHoldCount((c) => c + 1)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setHoldCount((c) => c + 1);
+                }
+              }}
+              aria-label="Tap to hold on current step before continuing"
+              className="relative w-full max-w-[295px] h-[520px] rounded-[2.6rem] border-[7px] border-slate-900 bg-slate-900 shadow-2xl overflow-hidden flex flex-col cursor-pointer"
+            >
                   {/* Dynamic Island / Speaker */}
                   <div className="bg-slate-900 pt-2 pb-1.5 px-5 flex items-center justify-between text-[10px] font-bold text-white/80 shrink-0">
                     <span>9:41</span>
@@ -672,7 +640,16 @@ export default function ThemeDemoSlideshow() {
                   </div>
             </div>
 
-            {renderControls('m')}
+            {renderStepDots('m')}
+            <Link
+              href={`/store/${slide.slug}?demo=1`}
+              className="lg:hidden inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-[11px] font-bold shadow-2xs"
+            >
+              <span>
+                {[s.visitStorePrefix, localizedCategory, s.visitStoreSuffix].filter(Boolean).join(' ')}
+              </span>
+              <ExternalLink className="w-3 h-3 shrink-0" />
+            </Link>
           </div>
         </div>
       </div>

@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { Store, Product, CartItem } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import CartDrawer from '@/components/CartDrawer';
-import LanguageSwitcher from '@/components/LanguageSwitcher';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { formatPrice, normalizePhone } from '@/lib/commerce';
 import { CHECKOUT_COPY } from '@/lib/checkout-copy';
@@ -157,27 +156,19 @@ export default function StorefrontView({
           <div className="min-w-0 flex-1 space-y-1.5 w-full">
             <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2.5">
               <h1 className="min-w-0 break-words text-xl sm:text-2xl font-extrabold tracking-tight">{store.name}</h1>
-              <div className="flex items-center gap-2">
-                <LanguageSwitcher
-                  variant="storefront"
-                  value={locale}
-                  onChange={(next) => onLocaleChange(next)}
-                />
-
-                {totalCartCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleCartTrigger}
-                    className="hidden sm:inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 rounded-xl text-xs font-extrabold shadow-sm hover:bg-slate-100 border border-slate-200 transition-all cursor-pointer"
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>{t.viewCart} ({totalCartCount})</span>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-800 text-white text-[10px] font-black">
-                      {money(cartSubtotal)}
-                    </span>
-                  </button>
-                )}
-              </div>
+              {totalCartCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCartTrigger}
+                  className="hidden sm:inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 rounded-xl text-xs font-extrabold shadow-sm hover:bg-slate-100 border border-slate-200 transition-all cursor-pointer"
+                >
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{t.viewCart} ({totalCartCount})</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-800 text-white text-[10px] font-black">
+                    {money(cartSubtotal)}
+                  </span>
+                </button>
+              )}
             </div>
 
             {store.tagline && <p className="break-words text-xs sm:text-sm font-medium opacity-90">{store.tagline}</p>}
@@ -418,23 +409,25 @@ export default function StorefrontView({
             </>
           )}
         </div>
-        <div className="pt-2 flex justify-center">
-          <label className="grid gap-1">
-            <span className="sr-only">{copy.storeLanguage}</span>
-            <select
-              aria-label={copy.storeLanguage}
-              className="min-h-11 rounded-xl border bg-white px-3"
-              value={locale}
-              onChange={(event) => onLocaleChange(event.target.value as SupportedLanguage)}
-            >
-              {LANGUAGES.map((language) => (
-                <option key={language.code} value={language.code} lang={language.code}>
-                  {language.nativeName}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        {!previewMode && (
+          <div className="pt-2 flex justify-center">
+            <label className="grid gap-1">
+              <span className="sr-only">{copy.storeLanguage}</span>
+              <select
+                aria-label={copy.storeLanguage}
+                className="min-h-11 rounded-xl border bg-white px-3"
+                value={locale}
+                onChange={(event) => onLocaleChange(event.target.value as SupportedLanguage)}
+              >
+                {LANGUAGES.map((language) => (
+                  <option key={language.code} value={language.code} lang={language.code}>
+                    {language.nativeName}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
       </footer>
 
       {/* Cart Drawer */}

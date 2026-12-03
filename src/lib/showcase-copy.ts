@@ -110,7 +110,7 @@ export const SHOWCASE_COPY: Record<
       'hands-loom-crafts': 'Crafts',
       'zari-handmade-jewels': 'Jewellery',
       'jumping-cliff': 'Bags',
-      'flawless-organics': 'Skincare',
+      'aura-botanica': 'Skincare',
       'malabar-heritage-kitchen': 'Pickles & Spices'
     }
   },
@@ -178,7 +178,7 @@ export const SHOWCASE_COPY: Record<
       'hands-loom-crafts': 'കരകൗശലം',
       'zari-handmade-jewels': 'ആഭരണങ്ങൾ',
       'jumping-cliff': 'ബാഗുകൾ',
-      'flawless-organics': 'സ്കിൻകെയർ',
+      'aura-botanica': 'സ്കിൻകെയർ',
       'malabar-heritage-kitchen': 'അച്ചാറുകൾ'
     }
   },
@@ -246,7 +246,7 @@ export const SHOWCASE_COPY: Record<
       'hands-loom-crafts': 'हस्तशिल्प',
       'zari-handmade-jewels': 'ज्वेलरी',
       'jumping-cliff': 'बैग्स',
-      'flawless-organics': 'स्किनकेयर',
+      'aura-botanica': 'स्किनकेयर',
       'malabar-heritage-kitchen': 'अचार और मसाले'
     }
   },
@@ -314,7 +314,7 @@ export const SHOWCASE_COPY: Record<
       'hands-loom-crafts': 'حرف يدوية',
       'zari-handmade-jewels': 'مجوهرات',
       'jumping-cliff': 'حقائب',
-      'flawless-organics': 'عناية بالبشرة',
+      'aura-botanica': 'عناية بالبشرة',
       'malabar-heritage-kitchen': 'بهارات ومأكولات'
     }
   }

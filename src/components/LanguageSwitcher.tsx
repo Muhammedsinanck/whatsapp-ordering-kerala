@@ -78,7 +78,7 @@ export default function LanguageSwitcher({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`group w-[136px] sm:w-[152px] h-10 inline-flex items-center justify-between gap-1.5 rounded-2xl px-2.5 transition-all duration-200 cursor-pointer select-none border shrink-0 ${
+        className={`group w-[114px] sm:w-[144px] h-9 inline-flex items-center justify-between gap-1 rounded-2xl px-1.5 sm:px-2.5 transition-all duration-200 cursor-pointer select-none border shrink-0 ${
           isStorefront
             ? 'bg-white/95 hover:bg-white text-slate-900 border-white shadow-md ring-2 ring-emerald-400/50 hover:ring-emerald-400 active:scale-[0.98]'
             : 'bg-gradient-to-r from-emerald-50 via-white to-amber-50/70 hover:from-emerald-100/80 hover:via-white hover:to-amber-100/70 text-slate-900 border-emerald-300 hover:border-emerald-500 shadow-xs hover:shadow-md ring-1 ring-emerald-500/15 active:scale-[0.98]'
@@ -86,7 +86,7 @@ export default function LanguageSwitcher({
         aria-label={`Select language (current: ${selected.name})`}
         aria-expanded={isOpen}
       >
-        <span className="flex items-center gap-2 min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           {/* Fixed Translate Badge with Rotating Language Script Glyph */}
           <span className="relative flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-700 text-white shadow-2xs">
             <Languages className="w-3.5 h-3.5" />
@@ -103,7 +103,7 @@ export default function LanguageSwitcher({
             <span
               key={`opt-${cyclingOption.code}`}
               lang={cyclingOption.code}
-              className="animate-lang-hint block truncate text-[11px] sm:text-xs font-extrabold text-slate-900"
+              className="animate-lang-hint block truncate text-[10.5px] sm:text-xs font-extrabold text-slate-900"
             >
               {activeHint.label}
             </span>
