@@ -488,6 +488,28 @@ export default function GlobalSellerChatbot() {
     };
   }, [shutdownAlwaysOnMic]);
 
+  const triggerInFlightInterruption = useCallback(() => {
+    if (!isInFlightRef.current) return;
+    interruptedContextRef.current = {
+      originalRequest: inFlightRequestTextRef.current,
+      completedSteps: liveStepsRef.current.filter((s) => s.status === 'done').map((s) => s.label),
+      stagedActions: [...inFlightActionsRef.current],
+      completedPhotos: [...inFlightPhotosRef.current]
+    };
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    isInFlightRef.current = false;
+    setThinking(false);
+    setLiveSteps((prev) => [
+      ...prev.map((s) => (s.status === 'active' ? { ...s, status: 'done' as const } : s)),
+      {
+        id: 'interrupt',
+        label: 'Interrupted — adding your new voice instruction to context…',
+        status: 'active'
+      }
+    ]);
+  }, []);
+
   const beginListeningTurn = useCallback(() => {
     if (!isMicOnRef.current || turnLockedRef.current || !streamRef.current) return;
     if (recorderRef.current && recorderRef.current.state === 'recording') return;
@@ -526,8 +548,13 @@ export default function GlobalSellerChatbot() {
           if (clean && clean !== liveTranscriptRef.current) {
             liveTranscriptRef.current = clean;
             setLiveTranscript(clean);
+            if (!hasSpokenRef.current) {
+              turnStartTsRef.current = Date.now();
+              if (clean.length >= 2) triggerInFlightInterruption();
+            }
             hasSpokenRef.current = true;
             lastSpeechTsRef.current = Date.now();
+            setHoldingForMore(false);
             setHearingSpeech(true);
           }
         };
@@ -580,7 +607,7 @@ export default function GlobalSellerChatbot() {
 
           const cleanHint = hint.trim();
           const speechFrames = activeSpeechFramesRef.current;
-          if ((blob.size < 450 && cleanHint.length < 2) || (cleanHint.length < 2 && speechFrames < 5)) {
+          if ((blob.size < 450 && cleanHint.length < 2) || (cleanHint.length < 2 && speechFrames < 2)) {
             turnLockedRef.current = false;
             if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 120);
             return;
@@ -606,7 +633,7 @@ export default function GlobalSellerChatbot() {
         // Fallback smoothly if MediaRecorder fails
       }
     }
-  }, []);
+  }, [triggerInFlightInterruption]);
 
   beginListeningTurnRef.current = beginListeningTurn;
 
@@ -685,40 +712,13 @@ export default function GlobalSellerChatbot() {
         setAudioLevel(Math.min(1, rms * 9));
 
         const now = Date.now();
-        const hasRecognizedWords = liveTranscriptRef.current.trim().length >= 2;
-        if (rms > VAD_SPEECH_RMS || hasRecognizedWords) {
-          if (rms > VAD_SPEECH_RMS) {
-            speechConfirmFramesRef.current += 1;
-            activeSpeechFramesRef.current += 1;
-          }
-          const confirmedVoice = hasRecognizedWords || speechConfirmFramesRef.current >= 3;
-          if (confirmedVoice) {
+        if (rms > VAD_SPEECH_RMS) {
+          speechConfirmFramesRef.current += 1;
+          activeSpeechFramesRef.current += 1;
+          if (speechConfirmFramesRef.current >= 2 || hasSpokenRef.current) {
             if (!hasSpokenRef.current) {
               turnStartTsRef.current = now;
-              // Mid-step Voice Interruption: only abort in-flight work after sustained human voice (~210ms)
-              // or real transcript words so a brief noise click never kills a multi-step flow!
-              if (isInFlightRef.current) {
-                interruptedContextRef.current = {
-                  originalRequest: inFlightRequestTextRef.current,
-                  completedSteps: liveStepsRef.current
-                    .filter((s) => s.status === 'done')
-                    .map((s) => s.label),
-                  stagedActions: [...inFlightActionsRef.current],
-                  completedPhotos: [...inFlightPhotosRef.current]
-                };
-                abortControllerRef.current?.abort();
-                abortControllerRef.current = null;
-                isInFlightRef.current = false;
-                setThinking(false);
-                setLiveSteps((prev) => [
-                  ...prev.map((s) => (s.status === 'active' ? { ...s, status: 'done' as const } : s)),
-                  {
-                    id: 'interrupt',
-                    label: 'Interrupted — adding your new voice instruction to context…',
-                    status: 'active'
-                  }
-                ]);
-              }
+              triggerInFlightInterruption();
             }
             hasSpokenRef.current = true;
             lastSpeechTsRef.current = now;
@@ -778,7 +778,13 @@ export default function GlobalSellerChatbot() {
         err instanceof Error ? `${err.name}: ${err.message}` : String(err)
       );
     }
-  }, [reportErrorAndLog, shutdownAlwaysOnMic, stopActiveRecorder, stopSpeechRecognition]);
+  }, [
+    reportErrorAndLog,
+    shutdownAlwaysOnMic,
+    stopActiveRecorder,
+    stopSpeechRecognition,
+    triggerInFlightInterruption
+  ]);
 
   const toggleAlwaysOnMic = useCallback(() => {
     if (isMicOnRef.current) {
