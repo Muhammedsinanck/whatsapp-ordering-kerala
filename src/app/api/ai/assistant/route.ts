@@ -94,7 +94,7 @@ async function callGeminiText(
         contents,
         generationConfig: {
           temperature: 0.25,
-          maxOutputTokens: 450,
+          maxOutputTokens: 2400,
           responseMimeType: 'application/json'
         }
       })
@@ -228,6 +228,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       message?: string;
       inputMode?: 'voice' | 'text';
+      stream?: boolean;
       audioBase64?: string;
       audioMimeType?: string;
       history?: HistoryTurn[];
@@ -276,257 +277,362 @@ export async function POST(request: NextRequest) {
           .map((h) => ({ role: h.role, text: h.text.slice(0, 2000) }))
       : [];
 
-    const isAdmin = session.role === 'admin' && isAdminEmail(session.email);
-    const stores = isAdmin
-      ? (await getAllStores()).filter((s) => !s.closed)
-      : await getStoresByOwner(session.email);
+    type StepEmitter = (step: { id: string; label: string; status: 'active' | 'done' }) => void;
 
-    const user = await getUserByEmail(session.email);
-    const draftState: CreateDraftState = body.draftState || { products: [] };
-    const origin = process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
-
-    const provider = body.provider || 'auto';
-    const customKey = typeof body.customApiKey === 'string' ? body.customApiKey.trim() : '';
-    const isGeminiCustomKey = customKey.startsWith('AIza') || customKey.startsWith('AQ.');
-
-    const geminiKey =
-      provider === 'gemini' && customKey
-        ? customKey
-        : provider === 'auto' && isGeminiCustomKey
-        ? customKey
-        : process.env.GEMINI_API_KEY || '';
-
-    const groqKey =
-      provider === 'groq' && customKey
-        ? customKey
-        : provider === 'auto' && customKey.startsWith('gsk_')
-        ? customKey
-        : process.env.GROQ_API_KEY || '';
-
-    let llmFailureDetail: string | undefined;
-
-    if (provider !== 'built-in' && message) {
-      const fastOutput = tryInstantCopilotFastPath({
-        message,
-        stores,
-        activeStoreSlug: body.activeStoreSlug,
-        currentPath: requestCurrentPath,
-        draftState,
-        origin,
-        sellerName: user?.name || session.email.split('@')[0],
-        isAdmin,
-        pendingConfirmation
-      });
-      if (fastOutput) {
-        const latencyMs = Date.now() - requestStartMs;
-        await recordAiUsageEvent({
-          userEmail: session.email,
-          storeSlug: body.activeStoreSlug,
-          kind: 'assistant',
-          provider: 'built-in',
-          model: 'fast-path-v1',
-          keySource: 'free',
-          promptTokens: 0,
-          completionTokens: 0,
-          totalTokens: 0,
-          imageCount: 0,
-          latencyMs
-        }).catch(() => {});
-
-        await recordAiChatLog({
-          userEmail: session.email,
-          currentPath: requestCurrentPath,
-          activeStoreSlug: body.activeStoreSlug,
-          eventType: 'chat_turn',
-          status: 'ok',
-          inputMode: audioAttachment || requestedInputMode === 'voice' ? 'voice' : 'text',
-          userMessage: message,
-          transcript: fastOutput.transcript,
-          assistantReply: fastOutput.reply,
-          provider: 'built-in',
-          model: 'fast-path-v1',
-          latencyMs,
-          uiDirectives: (fastOutput.uiDirectives || []).map((d) => ({
-            type: d.type,
-            path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
-            tab: d.type === 'navigate' ? d.tab : undefined,
-            storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
-            productName: 'productName' in d ? d.productName : undefined
-          })),
-          actions: []
-        }).catch(() => {});
-
-        return NextResponse.json(fastOutput);
-      }
-    }
-
-    if (provider !== 'built-in') {
-      const systemPrompt = buildSellerCopilotPrompt({
-        stores,
-        activeStoreSlug: body.activeStoreSlug,
-        currentPath: requestCurrentPath,
-        previousPath: requestPreviousPath,
-        isAdmin,
-        pendingConfirmation,
-        draftState,
-        origin,
-        sellerName: user?.name || session.email.split('@')[0]
+    const resolveAssistantTurn = async (emitStep: StepEmitter): Promise<Record<string, unknown>> => {
+      emitStep({
+        id: 'received',
+        label: audioAttachment
+          ? 'Listening to your voice message…'
+          : message.length > 48
+          ? `Reading: "${message.slice(0, 48)}…"`
+          : `Reading: "${message}"`,
+        status: 'done'
       });
 
-      let llmResult: LlmCallResult | null = null;
-      let llmMode: 'groq' | 'gemini' | null = null;
-      let usingCustomKey = false;
+      const isAdmin = session.role === 'admin' && isAdminEmail(session.email);
+      const stores = isAdmin
+        ? (await getAllStores()).filter((s) => !s.closed)
+        : await getStoresByOwner(session.email);
 
-      try {
-        // Prefer Gemini directly when voice audio is attached (native multimodal audio transcription + reasoning)
-        if (audioAttachment && geminiKey && provider !== 'groq') {
-          llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
-          llmMode = 'gemini';
-          usingCustomKey = Boolean(customKey && geminiKey === customKey);
-        } else if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey && message) {
-          llmResult = await callGroqText(groqKey, systemPrompt, history, message);
-          llmMode = 'groq';
-          usingCustomKey = Boolean(customKey && groqKey === customKey);
-        } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
-          llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
-          llmMode = 'gemini';
-          usingCustomKey = Boolean(customKey && geminiKey === customKey);
-        }
-      } catch (llmErr) {
-        llmFailureDetail = llmErr instanceof Error ? llmErr.message : String(llmErr);
-        console.error('LLM call failed, falling back to local co-pilot:', llmFailureDetail);
-      }
+      const user = await getUserByEmail(session.email);
+      const draftState: CreateDraftState = body.draftState || { products: [] };
+      const origin = process.env.NEXT_PUBLIC_SITE_URL || request.nextUrl.origin;
 
-      if (llmResult && llmMode) {
-        const output = sanitizeUnifiedCopilotOutput({
+      emitStep({
+        id: 'context',
+        label:
+          stores.length > 0
+            ? `Checking ${stores.length} live store${stores.length === 1 ? '' : 's'} (${stores
+                .slice(0, 3)
+                .map((s) => s.name)
+                .join(', ')}${stores.length > 3 ? ', …' : ''})`
+            : 'Preparing your store setup workspace',
+        status: 'done'
+      });
+
+      const provider = body.provider || 'auto';
+      const customKey = typeof body.customApiKey === 'string' ? body.customApiKey.trim() : '';
+      const isGeminiCustomKey = customKey.startsWith('AIza') || customKey.startsWith('AQ.');
+
+      const geminiKey =
+        provider === 'gemini' && customKey
+          ? customKey
+          : provider === 'auto' && isGeminiCustomKey
+          ? customKey
+          : process.env.GEMINI_API_KEY || '';
+
+      const groqKey =
+        provider === 'groq' && customKey
+          ? customKey
+          : provider === 'auto' && customKey.startsWith('gsk_')
+          ? customKey
+          : process.env.GROQ_API_KEY || '';
+
+      let llmFailureDetail: string | undefined;
+
+      if (provider !== 'built-in' && message) {
+        const fastOutput = tryInstantCopilotFastPath({
+          message,
           stores,
           activeStoreSlug: body.activeStoreSlug,
           currentPath: requestCurrentPath,
           draftState,
-          parsed: llmResult.parsed,
-          mode: llmMode,
-          userText: message,
-          isAdmin
+          origin,
+          sellerName: user?.name || session.email.split('@')[0],
+          isAdmin,
+          pendingConfirmation
         });
+        if (fastOutput) {
+          emitStep({
+            id: 'plan',
+            label:
+              fastOutput.uiDirectives && fastOutput.uiDirectives.length > 0
+                ? 'Opening the right page now…'
+                : 'Prepared instant reply',
+            status: 'done'
+          });
 
-        const latencyMs = Date.now() - requestStartMs;
-        const logged = await recordAiUsageEvent({
-          userEmail: session.email,
-          storeSlug: body.activeStoreSlug,
-          kind: 'assistant',
-          provider: llmMode,
-          model: llmResult.model,
-          keySource: usingCustomKey ? 'custom' : 'platform',
-          promptTokens: llmResult.usage.promptTokens,
-          completionTokens: llmResult.usage.completionTokens,
-          thoughtsTokens: llmResult.usage.thoughtsTokens,
-          totalTokens: llmResult.usage.totalTokens,
-          imageCount: 0,
-          latencyMs,
-          estimatedTokens: llmResult.usage.estimatedTokens
-        }).catch(() => null);
+          const latencyMs = Date.now() - requestStartMs;
+          await recordAiUsageEvent({
+            userEmail: session.email,
+            storeSlug: body.activeStoreSlug,
+            kind: 'assistant',
+            provider: 'built-in',
+            model: 'fast-path-v1',
+            keySource: 'free',
+            promptTokens: 0,
+            completionTokens: 0,
+            totalTokens: 0,
+            imageCount: 0,
+            latencyMs
+          }).catch(() => {});
 
-        await recordAiChatLog({
-          userEmail: session.email,
-          currentPath: requestCurrentPath,
-          activeStoreSlug: body.activeStoreSlug,
-          eventType: 'chat_turn',
-          status: output.actions.length > 0 ? 'pending_confirm' : 'ok',
-          inputMode: audioAttachment || requestedInputMode === 'voice' ? 'voice' : 'text',
-          userMessage: message,
-          transcript: output.transcript,
-          assistantReply: output.reply,
-          provider: llmMode,
-          model: llmResult.model,
-          latencyMs,
-          uiDirectives: (output.uiDirectives || []).map((d) => ({
-            type: d.type,
-            path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
-            tab: d.type === 'navigate' ? d.tab : undefined,
-            storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
-            productName: 'productName' in d ? d.productName : undefined
-          })),
-          actions: output.actions.map((a) => ({
-            type: a.type,
-            summary: a.summary,
-            storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
-          }))
-        }).catch(() => {});
+          await recordAiChatLog({
+            userEmail: session.email,
+            currentPath: requestCurrentPath,
+            activeStoreSlug: body.activeStoreSlug,
+            eventType: 'chat_turn',
+            status: 'ok',
+            inputMode: requestedInputMode,
+            userMessage: message,
+            transcript: fastOutput.transcript,
+            assistantReply: fastOutput.reply,
+            provider: 'built-in',
+            model: 'fast-path-v1',
+            latencyMs,
+            uiDirectives: (fastOutput.uiDirectives || []).map((d) => ({
+              type: d.type,
+              path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
+              tab: d.type === 'navigate' ? d.tab : undefined,
+              storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
+              productName: 'productName' in d ? d.productName : undefined
+            })),
+            actions: []
+          }).catch(() => {});
 
-        return NextResponse.json({
-          ...output,
-          usage: logged
-            ? {
-                provider: logged.provider,
-                model: logged.model,
-                promptTokens: logged.promptTokens,
-                completionTokens: logged.completionTokens,
-                totalTokens: logged.totalTokens,
-                estimatedInr: logged.estimatedInr
-              }
-            : undefined
-        });
+          return fastOutput as unknown as Record<string, unknown>;
+        }
       }
+
+      if (provider !== 'built-in') {
+        emitStep({
+          id: 'plan',
+          label: audioAttachment
+            ? 'Understanding multi-step voice instructions…'
+            : 'Planning all store actions & navigation steps…',
+          status: 'active'
+        });
+
+        const systemPrompt = buildSellerCopilotPrompt({
+          stores,
+          activeStoreSlug: body.activeStoreSlug,
+          currentPath: requestCurrentPath,
+          previousPath: requestPreviousPath,
+          isAdmin,
+          pendingConfirmation,
+          draftState,
+          origin,
+          sellerName: user?.name || session.email.split('@')[0]
+        });
+
+        let llmResult: LlmCallResult | null = null;
+        let llmMode: 'groq' | 'gemini' | null = null;
+        let usingCustomKey = false;
+
+        try {
+          if (audioAttachment && geminiKey && provider !== 'groq') {
+            llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
+            llmMode = 'gemini';
+            usingCustomKey = Boolean(customKey && geminiKey === customKey);
+          } else if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey && message) {
+            llmResult = await callGroqText(groqKey, systemPrompt, history, message);
+            llmMode = 'groq';
+            usingCustomKey = Boolean(customKey && groqKey === customKey);
+          } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
+            llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
+            llmMode = 'gemini';
+            usingCustomKey = Boolean(customKey && geminiKey === customKey);
+          }
+        } catch (llmErr) {
+          llmFailureDetail = llmErr instanceof Error ? llmErr.message : String(llmErr);
+          console.error('LLM call failed, falling back to local co-pilot:', llmFailureDetail);
+        }
+
+        if (llmResult && llmMode) {
+          const output = sanitizeUnifiedCopilotOutput({
+            stores,
+            activeStoreSlug: body.activeStoreSlug,
+            currentPath: requestCurrentPath,
+            draftState,
+            parsed: llmResult.parsed,
+            mode: llmMode,
+            userText: message,
+            isAdmin
+          });
+
+          const photoJobs = (output.uiDirectives || []).filter((d) => d.type === 'generate_ai_photo').length;
+          const summaryBits: string[] = [];
+          if (output.actions.length > 0) {
+            summaryBits.push(`${output.actions.length} change${output.actions.length === 1 ? '' : 's'} ready`);
+          }
+          if (photoJobs > 0) {
+            summaryBits.push(`${photoJobs} AI photo${photoJobs === 1 ? '' : 's'} queued`);
+          }
+          if ((output.uiDirectives || []).some((d) => d.type === 'navigate' || d.type === 'navigate_back')) {
+            summaryBits.push('navigating to target screen');
+          }
+
+          emitStep({
+            id: 'plan',
+            label:
+              summaryBits.length > 0
+                ? `Planned workflow: ${summaryBits.join(' · ')}`
+                : 'Ready with response',
+            status: 'done'
+          });
+
+          const latencyMs = Date.now() - requestStartMs;
+          const logged = await recordAiUsageEvent({
+            userEmail: session.email,
+            storeSlug: body.activeStoreSlug,
+            kind: 'assistant',
+            provider: llmMode,
+            model: llmResult.model,
+            keySource: usingCustomKey ? 'custom' : 'platform',
+            promptTokens: llmResult.usage.promptTokens,
+            completionTokens: llmResult.usage.completionTokens,
+            thoughtsTokens: llmResult.usage.thoughtsTokens,
+            totalTokens: llmResult.usage.totalTokens,
+            imageCount: 0,
+            latencyMs,
+            estimatedTokens: llmResult.usage.estimatedTokens
+          }).catch(() => null);
+
+          await recordAiChatLog({
+            userEmail: session.email,
+            currentPath: requestCurrentPath,
+            activeStoreSlug: body.activeStoreSlug,
+            eventType: 'chat_turn',
+            status: output.actions.length > 0 ? 'pending_confirm' : 'ok',
+            inputMode: requestedInputMode,
+            userMessage: message,
+            transcript: output.transcript,
+            assistantReply: output.reply,
+            provider: llmMode,
+            model: llmResult.model,
+            latencyMs,
+            uiDirectives: (output.uiDirectives || []).map((d) => ({
+              type: d.type,
+              path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
+              tab: d.type === 'navigate' ? d.tab : undefined,
+              storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
+              productName: 'productName' in d ? d.productName : undefined
+            })),
+            actions: output.actions.map((a) => ({
+              type: a.type,
+              summary: a.summary,
+              storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
+            }))
+          }).catch(() => {});
+
+          return {
+            ...output,
+            usage: logged
+              ? {
+                  provider: logged.provider,
+                  model: logged.model,
+                  promptTokens: logged.promptTokens,
+                  completionTokens: logged.completionTokens,
+                  totalTokens: logged.totalTokens,
+                  estimatedInr: logged.estimatedInr
+                }
+              : undefined
+          };
+        }
+      }
+
+      const fallbackOutput = runLocalCopilotFallback({
+        message: message || '',
+        stores,
+        activeStoreSlug: body.activeStoreSlug,
+        currentPath: requestCurrentPath,
+        draftState,
+        origin,
+        isAdmin
+      });
+
+      emitStep({
+        id: 'plan',
+        label:
+          fallbackOutput.actions.length > 0
+            ? `Prepared ${fallbackOutput.actions.length} change(s) for confirmation`
+            : 'Completed request via built-in rules',
+        status: 'done'
+      });
+
+      const latencyMs = Date.now() - requestStartMs;
+      await recordAiUsageEvent({
+        userEmail: session.email,
+        storeSlug: body.activeStoreSlug,
+        kind: 'assistant',
+        provider: 'built-in',
+        model: 'local-rules-v1',
+        keySource: 'free',
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
+        imageCount: 0,
+        latencyMs
+      }).catch(() => {});
+
+      await recordAiChatLog({
+        userEmail: session.email,
+        currentPath: requestCurrentPath,
+        activeStoreSlug: body.activeStoreSlug,
+        eventType: llmFailureDetail ? 'server_error' : 'chat_turn',
+        status: llmFailureDetail ? 'fallback' : fallbackOutput.actions.length > 0 ? 'pending_confirm' : 'ok',
+        inputMode: requestedInputMode,
+        userMessage: message,
+        assistantReply: fallbackOutput.reply,
+        provider: 'built-in',
+        model: 'local-rules-v1',
+        latencyMs,
+        uiDirectives: (fallbackOutput.uiDirectives || []).map((d) => ({
+          type: d.type,
+          path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
+          tab: d.type === 'navigate' ? d.tab : undefined,
+          storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
+          productName: 'productName' in d ? d.productName : undefined
+        })),
+        actions: fallbackOutput.actions.map((a) => ({
+          type: a.type,
+          summary: a.summary,
+          storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
+        })),
+        errorMessage: llmFailureDetail,
+        debugDetail: llmFailureDetail
+          ? 'Primary LLM failed and auto-fell back to built-in rules'
+          : provider === 'built-in'
+          ? 'Seller chose built-in mode'
+          : 'No LLM API key active; used built-in rules'
+      }).catch(() => {});
+
+      return fallbackOutput as unknown as Record<string, unknown>;
+    };
+
+    if (body.stream) {
+      const encoder = new TextEncoder();
+      const readable = new ReadableStream({
+        async start(controller) {
+          const sendEvent = (eventName: string, data: unknown) => {
+            controller.enqueue(
+              encoder.encode(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`)
+            );
+          };
+          try {
+            const payload = await resolveAssistantTurn((step) => sendEvent('step', step));
+            sendEvent('final', payload);
+          } catch (streamErr) {
+            const errMsg = streamErr instanceof Error ? streamErr.message : 'Assistant stream failed.';
+            sendEvent('error', { error: errMsg });
+          } finally {
+            controller.close();
+          }
+        }
+      });
+
+      return new Response(readable, {
+        headers: {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-cache, no-transform',
+          Connection: 'keep-alive'
+        }
+      });
     }
 
-    const fallbackOutput = runLocalCopilotFallback({
-      message: message || '',
-      stores,
-      activeStoreSlug: body.activeStoreSlug,
-      currentPath: requestCurrentPath,
-      draftState,
-      origin,
-      isAdmin
-    });
-
-    const latencyMs = Date.now() - requestStartMs;
-    await recordAiUsageEvent({
-      userEmail: session.email,
-      storeSlug: body.activeStoreSlug,
-      kind: 'assistant',
-      provider: 'built-in',
-      model: 'local-rules-v1',
-      keySource: 'free',
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-      imageCount: 0,
-      latencyMs
-    }).catch(() => {});
-
-    await recordAiChatLog({
-      userEmail: session.email,
-      currentPath: requestCurrentPath,
-      activeStoreSlug: body.activeStoreSlug,
-      eventType: llmFailureDetail ? 'server_error' : 'chat_turn',
-      status: llmFailureDetail ? 'fallback' : fallbackOutput.actions.length > 0 ? 'pending_confirm' : 'ok',
-      inputMode: audioAttachment ? 'voice' : 'text',
-      userMessage: message,
-      assistantReply: fallbackOutput.reply,
-      provider: 'built-in',
-      model: 'local-rules-v1',
-      latencyMs,
-      uiDirectives: (fallbackOutput.uiDirectives || []).map((d) => ({
-        type: d.type,
-        path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
-        tab: d.type === 'navigate' ? d.tab : undefined,
-        storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
-        productName: 'productName' in d ? d.productName : undefined
-      })),
-      actions: fallbackOutput.actions.map((a) => ({
-        type: a.type,
-        summary: a.summary,
-        storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
-      })),
-      errorMessage: llmFailureDetail,
-      debugDetail: llmFailureDetail
-        ? 'Primary LLM failed and auto-fell back to built-in rules'
-        : provider === 'built-in'
-        ? 'Seller chose built-in mode'
-        : 'No LLM API key active; used built-in rules'
-    }).catch(() => {});
-
-    return NextResponse.json(fallbackOutput);
+    const result = await resolveAssistantTurn(() => {});
+    return NextResponse.json(result);
   } catch (error) {
     const errMessage = error instanceof Error ? error.message : 'Assistant request failed.';
     console.error('Seller copilot error:', error);

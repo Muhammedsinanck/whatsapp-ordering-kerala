@@ -196,26 +196,21 @@ export function buildSellerCopilotPrompt(opts: {
   const targetFocusSlug = activeStoreSlug || stores[0]?.slug;
   const storeSummaries = stores
     .map((s, idx) => {
-      const isFocused = s.slug === targetFocusSlug;
       const products = s.products || [];
-      const items = isFocused
-        ? products
-            .slice(0, 40)
-            .map(
-              (p) =>
-                `    • id="${p.id}", name="${p.name}", price=${p.price} ${s.currency || 'INR'}, unit="${p.unit}", hasPhoto=${Boolean(
-                  p.imageUrl
-                )}, inStock=${p.inStock}`
-            )
-            .join('\n')
-        : products.length > 0
-        ? `    Items: ${products
-            .slice(0, 12)
-            .map((p) => `${p.name} (${p.price})`)
-            .join(', ')}${products.length > 12 ? `, +${products.length - 12} more` : ''}`
-        : '    (no products yet)';
-      return `- [Store #${idx + 1}] slug="${s.slug}", id="${s.id}", name="${s.name}", liveUrl="${origin}/store/${s.slug}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", language="${s.locale || 'en'}", totalProducts=${products.length}${
-        s.slug === activeStoreSlug ? ' [CURRENTLY OPEN ON SCREEN]' : ''
+      const limit = s.slug === targetFocusSlug ? 40 : 25;
+      const items =
+        products.length > 0
+          ? products
+              .slice(0, limit)
+              .map(
+                (p) =>
+                  `  • [${p.id}] "${p.name}" ${p.price} ${s.currency || 'INR'} (${p.unit || '1u'}, img:${p.imageUrl ? 'y' : 'n'}, stock:${p.inStock ? 'y' : 'n'})`
+              )
+              .join('\n') +
+            (products.length > limit ? `\n  ... +${products.length - limit} more items` : '')
+          : '  (no products yet)';
+      return `[Store #${idx + 1}] slug="${s.slug}", name="${s.name}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", lang="${s.locale || 'en'}", url="${origin}/store/${s.slug}"${
+        s.slug === activeStoreSlug ? ' [OPEN ON SCREEN]' : ''
       }\n${items}`;
     })
     .join('\n\n');
@@ -224,31 +219,34 @@ export function buildSellerCopilotPrompt(opts: {
     Boolean(draftState.name || draftState.whatsappNumber || (draftState.products || []).length > 0) &&
     !draftState.readyToLaunch;
 
-  return `You are Asha, a warm, natural Voice Store Co-Pilot in KadaLink helping non-technical home sellers (${sellerName || 'seller'}) manage their WhatsApp ordering websites.
+  return `You are Asha, a warm, lively, human-sounding Voice Store Co-Pilot in KadaLink helping non-technical home sellers (${sellerName || 'seller'}) run their WhatsApp ordering websites effortlessly.
 
 CONTEXT:
 - Current Screen: "${currentPath || '/'}"${previousPath ? `, Previous: "${previousPath}"` : ''}, Default Target Store Slug: "${targetFocusSlug || 'none'}"
 ${pendingConfirmation ? `- Pending Confirmation On Screen: "${pendingConfirmation}" (If user confirms with yes/ok/save, reply warmly with actions: []. If user cancels with no/cancel, acknowledge calmly with actions: [].)
-` : ''}- Style: 1–2 short warm human sentences in the user's language (English, Malayalam, Hindi, Arabic, Manglish, Hinglish). Give BOTH "reply" (chat text) and "spokenReply" (natural speech with zero URLs, "/" or "*"). Include "transcript" if voice audio was attached.
+` : ''}- Style: 1–2 short lively human sentences in the user's language (English, Malayalam, Hindi, Arabic, Manglish, Hinglish). Give BOTH "reply" (chat text) and "spokenReply" (natural speech with zero URLs, "/" or "*"). Include "transcript" if voice audio was attached.
 
 UI NAVIGATION ROUTES ("uiDirectives" — include BOTH "path" & "storeSlug"/"tab"):
 - Home page -> { "type": "navigate", "path": "/" }
 - All Stores list -> { "type": "navigate", "path": "/dashboard" }
-- Store Products tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products" } (add "openAddProductModal": true, "prefillProduct": {...} only when opening Add Product form)
+- Store Products tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products" } (add "openAddProductModal": true, "prefillProduct": {...} only when asking/opening Add Product form)
 - Store Settings tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=settings", "storeSlug": "<slug>", "tab": "settings" }
 - Store Themes tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=template", "storeSlug": "<slug>", "tab": "template" }
 - Store Analytics / AI Usage -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=ai-usage", "storeSlug": "<slug>", "tab": "ai-usage" }
 - Live Customer Storefront -> { "type": "navigate", "path": "/store/<slug>", "storeSlug": "<slug>" }
 - Onboarding Wizard -> { "type": "navigate", "path": "/onboarding" }
 - Auth / Admin -> "/login", "/signup"${isAdmin ? ', "/admin"' : ''}
-- Contextual Go Back -> { "type": "navigate_back", "fallbackPath": "/dashboard" } (use "/dashboard" only when they say "back to stores")
+- Contextual Go Back -> { "type": "navigate_back", "fallbackPath": "/dashboard" } (only when user wants to stop on previous page; if user says "do X in Store A, go back and go to Store B", navigate directly to Store B!)
 
-CRITICAL RULES:
-1. MULTI-TASK: If the user asks for 2+ items/actions/photos in one message, include ALL of them in "actions[]" / "uiDirectives[]" / "addDraftProducts[]" — never drop the 2nd+ item.
-2. CONFIRM BEFORE SAVING: Pure screen navigation & "open_camera" happen immediately. For ANY "add_product", "update_product", "delete_product", "update_store", "create_store", or "delete_store", populate "actions[]" AND navigate visually, NEVER say "Saved!" yet — clearly ask "Should I save this now? Say Yes to confirm, or Cancel." Wait for confirmation before setting "launch_draft_store".
-3. HARDWARE DIRECTIVES: Emit one "open_camera" or "generate_ai_photo" directive PER requested product.
-4. ONBOARDING (${isOnboardingInProgress ? 'IN PROGRESS' : 'idle'}): Only use Onboarding if seller asks to CREATE a new store OR has 0 live stores; if live stores exist, add/edit products on "${targetFocusSlug || 'the target store'}" using actions[]. For onboarding: collect Store Name -> Product(s) + price -> Camera/AI Photo ("askPhotoForProduct") -> WhatsApp number -> set "readyToLaunch": true and ask to confirm launch.
-5. Q&A / LINKS / DELETE: Answer store counts & full URLs (${origin}/store/<slug>) directly from LIVE STORES below.
+CRITICAL COMPOUND & MULTI-STORE RULES:
+1. COMPOUND MULTI-STEP / MULTI-STORE WORKFLOWS: If the seller gives multiple chained requests across 1 or MORE stores in ONE turn (e.g. "rename all products in Centry handlooms and change their photos, go back, go to Store 2 and add a new product"):
+   - Fulfill EVERY step in the SAME response!
+   - Emit ALL actions across every mentioned store in order inside "actions[]" (match exact store slug & product id — fuzzy-match store names like "century handloom" -> "centry-handlooms").
+   - Emit { "type": "generate_ai_photo", "targetType": "existing_store", "storeSlug": "<slug>", "productId": "<id>", "productName": "<new or existing name>", "category": "<category>" } FOR EVERY product whose photo/image needs updating (or "open_camera" if they asked for camera)!
+   - Emit ONE final "navigate" directive pointing to the LAST screen the seller asked to land on (e.g. Store 2's products tab, with "openAddProductModal": true if they said "add a new product" without giving name/price yet, OR omit modal if you already staged an "add_product" action!).
+2. CONFIRM BEFORE SAVING: Pure screen navigation & "open_camera" happen immediately. For ANY "add_product", "update_product", "delete_product", "update_store", "create_store", or "delete_store", populate ALL items in "actions[]", NEVER claim "Saved!" yet — clearly summarize ALL steps & ask: "Ready with all these changes. Should I save them now? Say Yes to confirm, or Cancel."
+3. ONBOARDING (${isOnboardingInProgress ? 'IN PROGRESS' : 'idle'}): Only use Onboarding if seller asks to CREATE a new store OR has 0 live stores; if live stores exist, add/edit products on the matching store ("${targetFocusSlug || 'target store'}") using actions[].
+4. Q&A / LINKS / DELETE: Answer store counts & full URLs (${origin}/store/<slug>) directly from LIVE STORES below.
 
 OUTPUT ONLY VALID JSON:
 {
@@ -606,8 +604,28 @@ export function sanitizeUnifiedCopilotOutput(opts: {
         const idx = Number.parseInt(idxMatch[1], 10) - 1;
         if (idx >= 0 && idx < stores.length) return stores[idx];
       }
-      const hit = stores.find((s) => s.slug.toLowerCase() === q || s.name.toLowerCase() === q || s.id === slugOrName);
-      if (hit) return hit;
+      const exact = stores.find(
+        (s) => s.slug.toLowerCase() === q || s.name.toLowerCase() === q || s.id === slugOrName
+      );
+      if (exact) return exact;
+
+      // Fuzzy match for speech transcription variations (e.g. "century handloom" -> "Centry handlooms")
+      const qTokens = q.replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter((t) => t.length >= 2);
+      if (qTokens.length > 0) {
+        let bestStore: Store | undefined;
+        let bestScore = 0;
+        for (const s of stores) {
+          const hay = `${s.name} ${s.slug}`.toLowerCase();
+          const hits = qTokens.filter(
+            (tok) => hay.includes(tok) || hay.includes(tok.slice(0, 4))
+          ).length;
+          if (hits > bestScore) {
+            bestScore = hits;
+            bestStore = s;
+          }
+        }
+        if (bestStore && bestScore > 0) return bestStore;
+      }
     }
     if (activeStoreSlug) {
       const hit = stores.find((s) => s.slug === activeStoreSlug);
@@ -915,10 +933,48 @@ export function sanitizeUnifiedCopilotOutput(opts: {
     }
   }
 
-  // 1) If explicit unambiguous navigation / go-back phrase was spoken and no store edit action is pending,
-  // enforce deterministic target route so the LLM never lands on the wrong page (e.g. /dashboard vs /).
+  // 1b) If the LLM summarized image/photo updates on update_product action(s) without emitting generate_ai_photo directives,
+  // auto-enqueue them cleanly using the target productId and new/existing productName.
   const effectiveUserText =
     (typeof parsed.transcript === 'string' && parsed.transcript.trim()) || userText || '';
+  if (
+    !uiDirectives.some((d) => d.type === 'generate_ai_photo' || d.type === 'open_camera') &&
+    actions.some((a) => a.type === 'update_product')
+  ) {
+    const userAskedPhoto = /\b(?:change|update|replace|new|generate)\b.*\b(?:image|images|photo|photos|picture|pictures)\b/i.test(
+      effectiveUserText
+    );
+    const wantsCamera = /\b(?:camera|take\s+(?:a\s+)?photo)\b/i.test(effectiveUserText);
+    for (const act of actions) {
+      if (act.type !== 'update_product') continue;
+      const summaryMentionsPhoto = /\b(?:image|images|photo|photos|picture|pictures)\b/i.test(act.summary);
+      if (!summaryMentionsPhoto && !userAskedPhoto) continue;
+      const st = findStore(act.storeSlug);
+      const prod = st?.products?.find((p) => p.id === act.productId);
+      const displayName = act.patch.name || act.productName;
+      if (wantsCamera) {
+        uiDirectives.push({
+          type: 'open_camera',
+          targetType: 'existing_store',
+          storeSlug: act.storeSlug,
+          productId: act.productId,
+          productName: displayName
+        });
+      } else {
+        uiDirectives.push({
+          type: 'generate_ai_photo',
+          targetType: 'existing_store',
+          storeSlug: act.storeSlug,
+          productId: act.productId,
+          productName: displayName,
+          category: prod?.category
+        });
+      }
+    }
+  }
+
+  // 1) If explicit unambiguous navigation / go-back phrase was spoken and no store edit action is pending,
+  // enforce deterministic target route so the LLM never lands on the wrong page (e.g. /dashboard vs /).
   if (actions.length === 0 && effectiveUserText) {
     const resolvedNav = resolveNavigationDirective({
       text: effectiveUserText,
@@ -941,9 +997,9 @@ export function sanitizeUnifiedCopilotOutput(opts: {
     }
   }
 
-  // 2) Ensure every edit action navigates visually to its matching page/tab if no navigate directive was supplied
+  // 2) Ensure edit workflows navigate cleanly to their target destination if no navigate directive was supplied
   if (!uiDirectives.some((d) => d.type === 'navigate' || d.type === 'navigate_back')) {
-    const primaryAction = actions[0];
+    const primaryAction = actions[actions.length - 1] || actions[0];
     if (primaryAction) {
       if (
         primaryAction.type === 'add_product' ||

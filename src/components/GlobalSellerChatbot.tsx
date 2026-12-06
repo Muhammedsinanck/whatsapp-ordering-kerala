@@ -43,17 +43,32 @@ interface BrowserSpeechRecognition {
   stop: () => void;
 }
 
+interface AgentStep {
+  id: string;
+  label: string;
+  status: 'active' | 'done';
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   mode?: 'gemini' | 'groq' | 'built-in';
+  steps?: AgentStep[];
   actions?: StoreAssistantAction[];
   photoPrompt?: PhotoPromptSpec | null;
   photoResolvedUrl?: string;
   photoSkipped?: boolean;
   applied?: boolean;
   cancelled?: boolean;
+}
+
+function isTrailingClause(transcript: string): boolean {
+  const clean = transcript.trim().toLowerCase();
+  if (!clean) return false;
+  return /\b(?:and|then|after|also|or|but|with|for|to|in|on|at|of|from|the|a|an|my|our|your|this|that|all|every|store|shop|product|item|products|items|name|names|photo|image|price|change|update|add|create|go|open|switch|back|second|first|century|centry|num|number|um|uh)\s*$/i.test(
+    clean
+  );
 }
 
 function isVoiceConfirmPhrase(text: string): boolean {
@@ -112,22 +127,23 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 const VAD_SPEECH_RMS = 0.022;
-const VAD_SILENCE_MS = 650;
-const VAD_IDLE_RESET_MS = 12000;
-const VAD_MAX_TURN_MS = 16000;
+const VAD_COMPLETE_SILENCE_MS = 950;
+const VAD_TRAILING_HOLD_MS = 1950;
+const VAD_IDLE_RESET_MS = 14000;
+const VAD_MAX_TURN_MS = 30000;
 
-function getContextualThinkingLabel(text: string, hasAudio?: boolean): string {
-  const lower = text.trim().toLowerCase();
-  if (!lower && hasAudio) return 'Asha is listening & replying…';
-  if (/^(?:hi|hello|hey|namaskaram|salam)\b/i.test(lower)) return 'Asha is replying…';
-  if (/\b(open|go\s+to|show|list|back|home|settings|theme|analytics|onboarding|website)\b/i.test(lower)) {
-    return 'Opening the right page…';
-  }
-  if (/\b(photo|image|picture|camera)\b/i.test(lower)) return 'Preparing photo options…';
-  if (/\b(add|update|change|price|sold\s*out|create|delete|yes|confirm)\b/i.test(lower)) {
-    return 'Preparing your changes…';
-  }
-  return 'Asha is thinking…';
+function getInitialAgentSteps(text: string, hasAudio?: boolean): AgentStep[] {
+  return [
+    {
+      id: 'init',
+      label: hasAudio
+        ? 'Listening & transcribing multi-step request…'
+        : text.trim().length > 44
+        ? `Reading "${text.trim().slice(0, 44)}…"`
+        : `Reading "${text.trim()}"`,
+      status: 'active'
+    }
+  ];
 }
 
 /**
@@ -143,7 +159,8 @@ export default function GlobalSellerChatbot() {
 
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
-  const [thinkingLabel, setThinkingLabel] = useState('Asha is thinking…');
+  const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
+  const [holdingForMore, setHoldingForMore] = useState(false);
   const [busyActionMsgId, setBusyActionMsgId] = useState<string | null>(null);
   const [busyPhotoMsgId, setBusyPhotoMsgId] = useState<string | null>(null);
   const [draftState, setDraftState] = useState<CreateDraftState>({ products: [] });
@@ -312,7 +329,7 @@ export default function GlobalSellerChatbot() {
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [messages.length, thinking, isOpen, hearingSpeech]);
+  }, [messages.length, thinking, liveSteps.length, isOpen, hearingSpeech]);
 
   const stopSpeechRecognition = useCallback(() => {
     try {
@@ -573,15 +590,26 @@ export default function GlobalSellerChatbot() {
           }
           hasSpokenRef.current = true;
           lastSpeechTsRef.current = now;
+          setHoldingForMore(false);
           setHearingSpeech(true);
         }
 
-        // Auto-send immediately after brief pause (~0.65s) with ZERO extra tap!
+        const silenceElapsed = now - lastSpeechTsRef.current;
+        const turnElapsed = now - turnStartTsRef.current;
+        const holdingClause = isTrailingClause(liveTranscriptRef.current);
+        const requiredSilenceMs = holdingClause ? VAD_TRAILING_HOLD_MS : VAD_COMPLETE_SILENCE_MS;
+
+        if (hasSpokenRef.current && silenceElapsed >= 450 && silenceElapsed < requiredSilenceMs) {
+          setHoldingForMore(true);
+        }
+
+        // Wait patiently while trailing clause ("and...", "then...") completes; auto-send smoothly once done
         if (
           hasSpokenRef.current &&
-          (now - lastSpeechTsRef.current >= VAD_SILENCE_MS || now - turnStartTsRef.current >= VAD_MAX_TURN_MS)
+          (silenceElapsed >= requiredSilenceMs || turnElapsed >= VAD_MAX_TURN_MS)
         ) {
           turnLockedRef.current = true;
+          setHoldingForMore(false);
           setAudioLevel(0);
           stopSpeechRecognition();
           if (recorderRef.current && recorderRef.current.state === 'recording') {
@@ -876,34 +904,52 @@ export default function GlobalSellerChatbot() {
       return;
     }
 
-    // Existing live product photo update -> stage as confirmation action so non-technical sellers approve before overwriting!
+    // Existing live product photo update -> merge cleanly into existing update_product action if present!
     if (photoPrompt.storeSlug) {
-      const stagedAction: StoreAssistantAction = {
-        type: 'update_product',
-        storeSlug: photoPrompt.storeSlug,
-        storeName: photoPrompt.storeSlug,
-        productId: photoPrompt.productId || '',
-        productName: photoPrompt.productName,
-        summary: `Update photo for "${photoPrompt.productName}"`,
-        patch: { imageUrl }
-      };
-
       setMessages((prev) =>
         prev.map((m) => {
           if (m.id !== msgId) return m;
-          const existingActions = (m.actions || []).filter(
+          const actionsList = m.actions || [];
+          const matchIdx = actionsList.findIndex(
             (a) =>
-              !(
-                a.type === 'update_product' &&
-                a.productName.toLowerCase() === photoPrompt.productName.toLowerCase()
-              )
+              a.type === 'update_product' &&
+              a.storeSlug === photoPrompt.storeSlug &&
+              ((photoPrompt.productId && a.productId === photoPrompt.productId) ||
+                a.productName.toLowerCase() === photoPrompt.productName.toLowerCase())
           );
+
+          let nextActions: StoreAssistantAction[];
+          if (matchIdx >= 0) {
+            nextActions = actionsList.map((a, idx) =>
+              idx === matchIdx && a.type === 'update_product'
+                ? {
+                    ...a,
+                    patch: { ...a.patch, imageUrl },
+                    summary: a.summary.includes('photo') ? a.summary : `${a.summary} + new photo`
+                  }
+                : a
+            );
+          } else {
+            nextActions = [
+              ...actionsList,
+              {
+                type: 'update_product',
+                storeSlug: photoPrompt.storeSlug!,
+                storeName: photoPrompt.storeSlug!,
+                productId: photoPrompt.productId || '',
+                productName: photoPrompt.productName,
+                summary: `Update photo for "${photoPrompt.productName}"`,
+                patch: { imageUrl }
+              }
+            ];
+          }
+
           return {
             ...m,
             applied: false,
             cancelled: false,
             photoResolvedUrl: imageUrl,
-            actions: [...existingActions, stagedAction]
+            actions: nextActions
           };
         })
       );
@@ -1043,12 +1089,19 @@ export default function GlobalSellerChatbot() {
       ]);
       speakReply(`Done! Saved your changes.`);
 
-      if (slugs[0]) {
+      const lastSlug = slugs[slugs.length - 1];
+      let lastTab: 'products' | 'settings' | 'template' = 'products';
+      for (const a of actions) {
+        if ('storeSlug' in a && a.storeSlug === lastSlug && a.type === 'update_store') {
+          lastTab = a.patch.templateId ? 'template' : 'settings';
+        }
+      }
+      if (lastSlug) {
         navigateForDirective({
           type: 'navigate',
-          path: `/dashboard?store=${encodeURIComponent(slugs[0])}&tab=${firstTab}`,
-          storeSlug: slugs[0],
-          tab: firstTab
+          path: `/dashboard?store=${encodeURIComponent(lastSlug)}&tab=${lastTab}`,
+          storeSlug: lastSlug,
+          tab: lastTab
         });
       }
     } catch (err) {
@@ -1170,12 +1223,11 @@ export default function GlobalSellerChatbot() {
 
     const cameraQueue: Array<{ msgId: string; productName: string; photoPrompt: PhotoPromptSpec }> = [];
     const generateTasks: PhotoPromptSpec[] = [];
+    const navDirectives: Array<Extract<VoiceUiDirective, { type: 'navigate' | 'navigate_back' }>> = [];
 
     for (const dir of directives) {
-      if (dir.type === 'navigate') {
-        navigateForDirective(dir);
-      } else if (dir.type === 'navigate_back') {
-        navigateBackForDirective(dir);
+      if (dir.type === 'navigate' || dir.type === 'navigate_back') {
+        navDirectives.push(dir);
       } else if (dir.type === 'open_camera') {
         cameraQueue.push({
           msgId: assistantMsgId,
@@ -1225,6 +1277,16 @@ export default function GlobalSellerChatbot() {
       }
     }
 
+    // Execute ONLY the final destination navigation so multi-store workflows land smoothly without intermediate flicker
+    const finalNav = navDirectives[navDirectives.length - 1];
+    if (finalNav) {
+      if (finalNav.type === 'navigate') {
+        navigateForDirective(finalNav);
+      } else {
+        navigateBackForDirective(finalNav);
+      }
+    }
+
     if (cameraQueue.length > 0) {
       const [first, ...rest] = cameraQueue;
       cameraQueueRef.current = rest;
@@ -1237,20 +1299,53 @@ export default function GlobalSellerChatbot() {
     }
 
     if (generateTasks.length > 0) {
+      const photoStepLabel = `Generating ${generateTasks.length} new AI product photo${generateTasks.length === 1 ? '' : 's'}…`;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                steps: [...(m.steps || []), { id: 'photos', label: photoStepLabel, status: 'active' }]
+              }
+            : m
+        )
+      );
+
       let generatedCount = 0;
       const isMultiOrExisting = generateTasks.length > 1 || generateTasks[0].targetType === 'existing_store';
-      for (const spec of generateTasks) {
-        const ok = await handleGenerateAiPhoto(assistantMsgId, spec, {
-          queueForConfirm: isMultiOrExisting
-        });
-        if (ok) generatedCount += 1;
+      // Run bounded parallel batches of 3 for fast generation without rate-limit spikes
+      for (let i = 0; i < generateTasks.length; i += 3) {
+        const batch = generateTasks.slice(i, i + 3);
+        const results = await Promise.all(
+          batch.map((spec) => handleGenerateAiPhoto(assistantMsgId, spec, { queueForConfirm: isMultiOrExisting }))
+        );
+        generatedCount += results.filter(Boolean).length;
       }
 
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                steps: (m.steps || []).map((s) =>
+                  s.id === 'photos'
+                    ? {
+                        ...s,
+                        status: 'done',
+                        label: `Generated ${generatedCount} of ${generateTasks.length} product photo${generateTasks.length === 1 ? '' : 's'}`
+                      }
+                    : s
+                )
+              }
+            : m
+        )
+      );
+
       if (isMultiOrExisting && generatedCount > 0) {
-        const names = generateTasks.map((g) => `"${g.productName}"`).join(' and ');
+        const names = generateTasks.map((g) => `"${g.productName}"`).join(', ');
         const msgText =
           generateTasks[0].targetType === 'existing_store'
-            ? `Ready with ${generatedCount} new photo preview${generatedCount === 1 ? '' : 's'} for ${names}. Should I save ${generatedCount === 1 ? 'it' : 'all of them'}? Say "Yes" to confirm, or Cancel.`
+            ? `Ready with ${generatedCount} new photo${generatedCount === 1 ? '' : 's'} (${names}). Should I save all changes now? Say "Yes" to confirm, or Cancel.`
             : `Generated ${generatedCount} studio photo${generatedCount === 1 ? '' : 's'} for ${names}!`;
         speakReply(msgText);
         setMessages((prev) => [
@@ -1305,9 +1400,27 @@ export default function GlobalSellerChatbot() {
 
     turnLockedRef.current = true;
     isInFlightRef.current = true;
-    setThinkingLabel(getContextualThinkingLabel(trimmed, Boolean(options?.audioBase64)));
+    const initialSteps = getInitialAgentSteps(trimmed, Boolean(options?.audioBase64));
+    const currentStepsList: AgentStep[] = [...initialSteps];
+    setLiveSteps(currentStepsList);
     setThinking(true);
     setErrorMsg('');
+
+    const upsertLiveStep = (incoming: AgentStep) => {
+      const idx = currentStepsList.findIndex((s) => s.id === incoming.id);
+      if (idx >= 0) {
+        currentStepsList[idx] = incoming;
+      } else {
+        // Mark previous active steps done cleanly when next phase starts
+        for (let k = 0; k < currentStepsList.length; k++) {
+          if (currentStepsList[k].status === 'active') {
+            currentStepsList[k] = { ...currentStepsList[k], status: 'done' };
+          }
+        }
+        currentStepsList.push(incoming);
+      }
+      setLiveSteps([...currentStepsList]);
+    };
 
     const userMsgId = `u-${Date.now()}`;
     const history = messages
@@ -1339,6 +1452,7 @@ export default function GlobalSellerChatbot() {
         body: JSON.stringify({
           message: trimmed,
           inputMode: options?.audioBase64 || isMicOnRef.current ? 'voice' : 'text',
+          stream: true,
           audioBase64: options?.audioBase64,
           audioMimeType: options?.audioMimeType,
           history,
@@ -1354,9 +1468,64 @@ export default function GlobalSellerChatbot() {
         })
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        reportErrorAndLog(data.error || 'Could not reach assistant right now.');
+      const contentType = res.headers.get('content-type') || '';
+      let data: Record<string, unknown> | null = null;
+
+      if (res.ok && contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split('\n\n');
+          buffer = frames.pop() || '';
+
+          for (const frame of frames) {
+            const lines = frame.split('\n');
+            let eventName = 'message';
+            let dataRaw = '';
+            for (const line of lines) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataRaw += line.slice(5).trim();
+            }
+            if (!dataRaw) continue;
+            try {
+              const parsed = JSON.parse(dataRaw) as Record<string, unknown>;
+              if (eventName === 'step' && typeof parsed.id === 'string' && typeof parsed.label === 'string') {
+                upsertLiveStep({
+                  id: parsed.id,
+                  label: parsed.label,
+                  status: parsed.status === 'done' ? 'done' : 'active'
+                });
+              } else if (eventName === 'final') {
+                data = parsed;
+              } else if (eventName === 'error') {
+                reportErrorAndLog(
+                  typeof parsed.error === 'string' ? parsed.error : 'Assistant stream failed.'
+                );
+                return;
+              }
+            } catch {
+              // ignore malformed SSE chunk
+            }
+          }
+        }
+      } else {
+        const jsonData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (!res.ok) {
+          reportErrorAndLog(
+            typeof jsonData.error === 'string' ? jsonData.error : 'Could not reach assistant right now.'
+          );
+          return;
+        }
+        data = jsonData;
+      }
+
+      if (!data) {
+        reportErrorAndLog('Assistant finished without a response.');
         return;
       }
 
@@ -1365,7 +1534,7 @@ export default function GlobalSellerChatbot() {
       const spokenTranscript =
         (typeof data.transcript === 'string' && data.transcript.trim()) || trimmed;
 
-      // Hands-free voice audio Confirm/Cancel detection after Whisper/Gemini transcribes audio
+      // Hands-free voice audio Confirm/Cancel detection after Gemini/SpeechRecognition transcribes
       if (pendingConfirmMsg && spokenTranscript) {
         if (isVoiceConfirmPhrase(spokenTranscript)) {
           setMessages((prev) =>
@@ -1385,11 +1554,13 @@ export default function GlobalSellerChatbot() {
         }
       }
 
-      const nextDraft: CreateDraftState = data.draftState || draftState;
-      if (data.draftState) setDraftState(data.draftState);
+      const nextDraft: CreateDraftState = (data.draftState as CreateDraftState) || draftState;
+      if (data.draftState) setDraftState(nextDraft);
 
       const assistantMsgId = `a-${Date.now()}`;
       const nextActions = Array.isArray(data.actions) ? (data.actions as StoreAssistantAction[]) : [];
+      const completedSteps: AgentStep[] = currentStepsList.map((s) => ({ ...s, status: 'done' as const }));
+      setLiveSteps([]);
 
       setMessages((prev) => [
         ...prev.map((m) =>
@@ -1400,16 +1571,22 @@ export default function GlobalSellerChatbot() {
         {
           id: assistantMsgId,
           role: 'assistant',
-          text: data.reply,
-          mode: data.mode,
+          text: String(data.reply || 'Done!'),
+          mode: (data.mode as ChatMessage['mode']) || 'gemini',
+          steps: completedSteps.filter((s) => s.id !== 'init'),
           actions: nextActions,
-          photoPrompt: data.photoPrompt || null
+          photoPrompt: (data.photoPrompt as PhotoPromptSpec | null) || null
         }
       ]);
 
       spokeOut = true;
-      speakReply(data.spokenReply || data.reply);
-      await executeUiDirectives(assistantMsgId, data.uiDirectives, nextActions, nextDraft);
+      speakReply(String(data.spokenReply || data.reply || ''));
+      await executeUiDirectives(
+        assistantMsgId,
+        data.uiDirectives as VoiceUiDirective[] | undefined,
+        nextActions,
+        nextDraft
+      );
     } catch (err) {
       reportErrorAndLog(
         'Network error reaching assistant.',
@@ -1418,6 +1595,7 @@ export default function GlobalSellerChatbot() {
     } finally {
       isInFlightRef.current = false;
       setThinking(false);
+      setLiveSteps([]);
       if (!spokeOut) {
         turnLockedRef.current = false;
         if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 250);
@@ -1691,6 +1869,21 @@ export default function GlobalSellerChatbot() {
                         : 'bg-emerald-50/80 border border-emerald-200 text-slate-800'
                     }`}
                   >
+                    {msg.steps && msg.steps.length > 0 && (
+                      <div className="mb-2 space-y-1 border-b border-emerald-200/70 pb-1.5">
+                        {msg.steps.map((step) => (
+                          <div key={step.id} className="flex items-center gap-1.5 text-[10.5px] text-emerald-800/80">
+                            {step.status === 'done' ? (
+                              <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                            ) : (
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0 mx-0.5" />
+                            )}
+                            <span className="truncate">{step.label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     <p>{msg.role === 'assistant' ? renderMessageTextWithLinks(msg.text) : msg.text}</p>
 
                     {/* In-Chat Product Photo Card (Camera + Upload + AI Generate) */}
@@ -1949,9 +2142,23 @@ export default function GlobalSellerChatbot() {
                 </div>
               ))}
 
-              {thinking && (
-                <div className="text-xs text-emerald-700 font-semibold italic">
-                  {thinkingLabel}
+              {thinking && liveSteps.length > 0 && (
+                <div className="rounded-2xl bg-slate-50 border border-emerald-200/80 px-3.5 py-2.5 space-y-1.5 max-w-[92%]">
+                  {liveSteps.map((step) => (
+                    <div
+                      key={step.id}
+                      className={`flex items-center gap-2 text-[11px] ${
+                        step.status === 'done' ? 'text-slate-500' : 'text-emerald-800 font-bold'
+                      }`}
+                    >
+                      {step.status === 'done' ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0 mx-0.5" />
+                      )}
+                      <span>{step.label}</span>
+                    </div>
+                  ))}
                 </div>
               )}
               {errorMsg && (
@@ -1993,11 +2200,13 @@ export default function GlobalSellerChatbot() {
                     {!isMicOn
                       ? 'Tap Once: Turn On Always-Listening Mic'
                       : thinking
-                      ? thinkingLabel
+                      ? liveSteps[liveSteps.length - 1]?.label || 'Working on your request…'
                       : isSpeaking
-                      ? 'Asha speaking…'
+                      ? 'Asha speaking… (talk anytime to interrupt)'
                       : hearingSpeech
-                      ? 'Hearing you… pause 1s when done'
+                      ? holdingForMore
+                        ? 'Listening for more… finish speaking'
+                        : 'Hearing you… pause when finished'
                       : 'Mic Always On · Speak naturally'}
                   </span>
                 </span>
