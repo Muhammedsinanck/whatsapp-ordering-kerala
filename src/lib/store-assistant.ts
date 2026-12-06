@@ -167,6 +167,7 @@ export interface AssistantResponsePayload {
   reply: string;
   spokenReply?: string;
   transcript?: string;
+  planSteps?: string[];
   actions: StoreAssistantAction[];
   uiDirectives?: VoiceUiDirective[];
   draftState?: CreateDraftState;
@@ -180,6 +181,26 @@ function getThemePromptList(): string {
     .join('\n');
 }
 
+export interface InterruptedTurnContext {
+  originalRequest?: string;
+  completedSteps?: string[];
+  stagedActions?: Array<{ type: string; summary: string; storeSlug?: string }>;
+  completedPhotos?: Array<{ productName: string; imageUrl: string; productId?: string; storeSlug?: string }>;
+}
+
+export interface LiveWorkspaceContext {
+  activeTab?: string;
+  previewingSummaries?: string[];
+  lastCompletedSummary?: string;
+  pendingConfirmationActions?: Array<{
+    type: string;
+    summary: string;
+    storeSlug?: string;
+    productId?: string;
+    productName?: string;
+  }>;
+}
+
 export function buildSellerCopilotPrompt(opts: {
   stores: Store[];
   activeStoreSlug?: string;
@@ -187,11 +208,25 @@ export function buildSellerCopilotPrompt(opts: {
   previousPath?: string;
   isAdmin?: boolean;
   pendingConfirmation?: string | null;
+  interruptedContext?: InterruptedTurnContext | null;
+  workspaceContext?: LiveWorkspaceContext | null;
   draftState: CreateDraftState;
   origin: string;
   sellerName?: string;
 }): string {
-  const { stores, activeStoreSlug, currentPath, previousPath, isAdmin, pendingConfirmation, draftState, origin, sellerName } = opts;
+  const {
+    stores,
+    activeStoreSlug,
+    currentPath,
+    previousPath,
+    isAdmin,
+    pendingConfirmation,
+    interruptedContext,
+    workspaceContext,
+    draftState,
+    origin,
+    sellerName
+  } = opts;
 
   const targetFocusSlug = activeStoreSlug || stores[0]?.slug;
   const storeSummaries = stores
@@ -219,38 +254,51 @@ export function buildSellerCopilotPrompt(opts: {
     Boolean(draftState.name || draftState.whatsappNumber || (draftState.products || []).length > 0) &&
     !draftState.readyToLaunch;
 
-  return `You are Asha, a warm, lively, human-sounding Voice Store Co-Pilot in KadaLink helping non-technical home sellers (${sellerName || 'seller'}) run their WhatsApp ordering websites effortlessly.
+  return `You are Asha, a warm, precise Voice Store Co-Pilot in KadaLink helping home sellers (${sellerName || 'seller'}) manage their WhatsApp ordering stores effortlessly.
+
+MULTI-STEP AGENTIC ARCHITECTURE (FOLLOW STRICTLY: PLAN -> GROUND -> EMIT -> PREVIEW):
+1. PLAN first in "planSteps" (short clear steps like "Rename all 3 items in Centry handlooms", "Generate 3 studio photos", "Open preview for confirmation").
+2. GROUND every edit against LIVE STORES below using EXACT store "slug" AND exact product "[id]"!
+   - If the seller says "all products" or "all 3 products", you MUST emit ONE separate "update_product" or "generate_ai_photo" entry for EACH item listed under that store (never skip items or stop after 1!).
+   - Whenever an image/photo update or AI photo is requested (for existing products OR newly added products), you MUST emit BOTH:
+     a) the "update_product" / "add_product" action(s), AND
+     b) one "generate_ai_photo" directive inside "uiDirectives[]" for EVERY product needing a photo! Never claim "queued photos" in "reply" without emitting "generate_ai_photo" directives in "uiDirectives[]".
+3. MERGE PENDING CONFIRMATIONS:
+   ${pendingConfirmation ? `- Currently waiting on Pending Confirmation: "${pendingConfirmation}"` : '- No pending confirmation right now.'}
+   ${workspaceContext?.pendingConfirmationActions?.length ? `- Pending staged items: ${JSON.stringify(workspaceContext.pendingConfirmationActions)}` : ''}
+   - If pending actions exist and the seller confirms ONLY ("yes", "save it"), keep "actions": [] and confirm warmly.
+   - CRITICAL: If pending actions exist and the seller adds MORE instructions (e.g. "yes save this and also add an AI photo" or "change the price to 300"), KEEP/carry forward ALL pending items plus the new changes into the NEW "actions[]" and "uiDirectives[]" so NOTHING gets dropped!
 
 CONTEXT:
-- Current Screen: "${currentPath || '/'}"${previousPath ? `, Previous: "${previousPath}"` : ''}, Default Target Store Slug: "${targetFocusSlug || 'none'}"
-${pendingConfirmation ? `- Pending Confirmation On Screen: "${pendingConfirmation}" (If user confirms with yes/ok/save, reply warmly with actions: []. If user cancels with no/cancel, acknowledge calmly with actions: [].)
-` : ''}- Style: 1–2 short lively human sentences in the user's language (English, Malayalam, Hindi, Arabic, Manglish, Hinglish). Give BOTH "reply" (chat text) and "spokenReply" (natural speech with zero URLs, "/" or "*"). Include "transcript" if voice audio was attached.
+- Current Screen: "${currentPath || '/'}"${workspaceContext?.activeTab ? ` (Active Tab: ${workspaceContext.activeTab})` : ''}${previousPath ? `, Previous: "${previousPath}"` : ''}, Default Target Store Slug: "${targetFocusSlug || 'none'}"
+${workspaceContext?.lastCompletedSummary ? `- Recently Completed Action: "${workspaceContext.lastCompletedSummary}"\n` : ''}${workspaceContext?.previewingSummaries?.length ? `- Live Unsaved Previews Highlighted On Screen: ${workspaceContext.previewingSummaries.join(' | ')}\n` : ''}${interruptedContext ? `- VOICE INTERRUPTION IN-BETWEEN STEPS (MERGE RULE):
+  • Original request: "${interruptedContext.originalRequest || ''}"
+  ${interruptedContext.completedSteps?.length ? `• Steps done so far: ${interruptedContext.completedSteps.join(' -> ')}` : ''}
+  ${interruptedContext.stagedActions?.length ? `• Staged changes so far: ${interruptedContext.stagedActions.map((a) => a.summary).join('; ')}` : ''}
+  ${interruptedContext.completedPhotos?.length ? `• Photos already generated: ${interruptedContext.completedPhotos.map((p) => `${p.productName} (${p.imageUrl})`).join(', ')}` : ''}
+  COMBINE the valid in-progress steps WITH the seller's new interruption into one complete updated "actions[]" + "uiDirectives[]" plan (or drop steps only if the seller asked to stop/cancel/replace them).\n` : ''}- Style: 1–2 short lively human sentences in the user's language (English, Malayalam, Hindi, Arabic, Manglish, Hinglish). Give BOTH "reply" (chat text) and "spokenReply" (natural speech with zero URLs, "/" or "*"). Include "transcript" if voice audio was attached.
 
 UI NAVIGATION ROUTES ("uiDirectives" — include BOTH "path" & "storeSlug"/"tab"):
 - Home page -> { "type": "navigate", "path": "/" }
 - All Stores list -> { "type": "navigate", "path": "/dashboard" }
-- Store Products tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products" } (add "openAddProductModal": true, "prefillProduct": {...} only when asking/opening Add Product form)
+- Store Products tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products" } (add "openAddProductModal": true, "prefillProduct": {...} only when opening Add Product form without an "add_product" action)
 - Store Settings tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=settings", "storeSlug": "<slug>", "tab": "settings" }
 - Store Themes tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=template", "storeSlug": "<slug>", "tab": "template" }
 - Store Analytics / AI Usage -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=ai-usage", "storeSlug": "<slug>", "tab": "ai-usage" }
 - Live Customer Storefront -> { "type": "navigate", "path": "/store/<slug>", "storeSlug": "<slug>" }
 - Onboarding Wizard -> { "type": "navigate", "path": "/onboarding" }
 - Auth / Admin -> "/login", "/signup"${isAdmin ? ', "/admin"' : ''}
-- Contextual Go Back -> { "type": "navigate_back", "fallbackPath": "/dashboard" } (only when user wants to stop on previous page; if user says "do X in Store A, go back and go to Store B", navigate directly to Store B!)
+- Contextual Go Back -> { "type": "navigate_back", "fallbackPath": "/dashboard" } (when user wants to stop on previous page; if user chains Store A then Store B, navigate directly to Store B)
 
-CRITICAL COMPOUND & MULTI-STORE RULES:
-1. COMPOUND MULTI-STEP / MULTI-STORE WORKFLOWS: If the seller gives multiple chained requests across 1 or MORE stores in ONE turn (e.g. "rename all products in Centry handlooms and change their photos, go back, go to Store 2 and add a new product"):
-   - Fulfill EVERY step in the SAME response!
-   - Emit ALL actions across every mentioned store in order inside "actions[]" (match exact store slug & product id — fuzzy-match store names like "century handloom" -> "centry-handlooms").
-   - Emit { "type": "generate_ai_photo", "targetType": "existing_store", "storeSlug": "<slug>", "productId": "<id>", "productName": "<new or existing name>", "category": "<category>" } FOR EVERY product whose photo/image needs updating (or "open_camera" if they asked for camera)!
-   - Emit ONE final "navigate" directive pointing to the LAST screen the seller asked to land on (e.g. Store 2's products tab, with "openAddProductModal": true if they said "add a new product" without giving name/price yet, OR omit modal if you already staged an "add_product" action!).
-2. CONFIRM BEFORE SAVING: Pure screen navigation & "open_camera" happen immediately. For ANY "add_product", "update_product", "delete_product", "update_store", "create_store", or "delete_store", populate ALL items in "actions[]", NEVER claim "Saved!" yet — clearly summarize ALL steps & ask: "Ready with all these changes. Should I save them now? Say Yes to confirm, or Cancel."
-3. ONBOARDING (${isOnboardingInProgress ? 'IN PROGRESS' : 'idle'}): Only use Onboarding if seller asks to CREATE a new store OR has 0 live stores; if live stores exist, add/edit products on the matching store ("${targetFocusSlug || 'target store'}") using actions[].
-4. Q&A / LINKS / DELETE: Answer store counts & full URLs (${origin}/store/<slug>) directly from LIVE STORES below.
+CONFIRMATION & ONBOARDING RULES:
+- Pure navigation & "open_camera" execute immediately. For ANY "add_product", "update_product", "delete_product", "update_store", "create_store", or "delete_store", emit ALL items in "actions[]", NEVER claim "Saved!" yet, summarize clearly & ask: "Ready with all these changes. Should I save them now? Say Yes to confirm, or Cancel."
+- Onboarding (${isOnboardingInProgress ? 'IN PROGRESS' : 'idle'}): Only use Onboarding if seller asks to CREATE a new store OR has 0 live stores; if live stores exist, use actions[] on the target store.
+- Q&A / Links / Delete: Answer store counts & full URLs (${origin}/store/<slug>) directly from LIVE STORES below.
 
 OUTPUT ONLY VALID JSON:
 {
   "transcript"?: string,
+  "planSteps"?: string[],
   "reply": string,
   "spokenReply": string,
   "actions": StoreAssistantAction[],
@@ -705,10 +753,11 @@ export function sanitizeUnifiedCopilotOutput(opts: {
       const targetStore = findStore(action.storeSlug || action.storeName);
       if (!targetStore) continue;
       const id = typeof action.productId === 'string' ? action.productId : '';
-      const target = (targetStore.products || []).find(
-        (cand) =>
-          cand.id === id || cand.name.toLowerCase() === String(action.productName || '').toLowerCase()
-      );
+      const rawProdName = String(action.productName || '').trim();
+      const target =
+        (targetStore.products || []).find(
+          (cand) => cand.id === id || cand.name.toLowerCase() === rawProdName.toLowerCase()
+        ) || (rawProdName ? findBestMatchingProduct(rawProdName, targetStore.products || []) : undefined);
       if (!target) continue;
       const p = action.patch as Record<string, unknown>;
       const patch: Extract<StoreAssistantAction, { type: 'update_product' }>['patch'] = {};
@@ -740,10 +789,11 @@ export function sanitizeUnifiedCopilotOutput(opts: {
       const targetStore = findStore(action.storeSlug || action.storeName);
       if (!targetStore) continue;
       const id = typeof action.productId === 'string' ? action.productId : '';
-      const target = (targetStore.products || []).find(
-        (cand) =>
-          cand.id === id || cand.name.toLowerCase() === String(action.productName || '').toLowerCase()
-      );
+      const rawProdName = String(action.productName || '').trim();
+      const target =
+        (targetStore.products || []).find(
+          (cand) => cand.id === id || cand.name.toLowerCase() === rawProdName.toLowerCase()
+        ) || (rawProdName ? findBestMatchingProduct(rawProdName, targetStore.products || []) : undefined);
       if (target) {
         actions.push({
           type: 'delete_product',
@@ -933,42 +983,90 @@ export function sanitizeUnifiedCopilotOutput(opts: {
     }
   }
 
-  // 1b) If the LLM summarized image/photo updates on update_product action(s) without emitting generate_ai_photo directives,
-  // auto-enqueue them cleanly using the target productId and new/existing productName.
+  // 1b) Industry-grade safety net: guarantee generate_ai_photo / open_camera directives are NEVER dropped
+  // on update_product, add_product, OR standalone "change images of all products" requests.
   const effectiveUserText =
     (typeof parsed.transcript === 'string' && parsed.transcript.trim()) || userText || '';
-  if (
-    !uiDirectives.some((d) => d.type === 'generate_ai_photo' || d.type === 'open_camera') &&
-    actions.some((a) => a.type === 'update_product')
-  ) {
-    const userAskedPhoto = /\b(?:change|update|replace|new|generate)\b.*\b(?:image|images|photo|photos|picture|pictures)\b/i.test(
-      effectiveUserText
-    );
-    const wantsCamera = /\b(?:camera|take\s+(?:a\s+)?photo)\b/i.test(effectiveUserText);
-    for (const act of actions) {
-      if (act.type !== 'update_product') continue;
-      const summaryMentionsPhoto = /\b(?:image|images|photo|photos|picture|pictures)\b/i.test(act.summary);
-      if (!summaryMentionsPhoto && !userAskedPhoto) continue;
-      const st = findStore(act.storeSlug);
-      const prod = st?.products?.find((p) => p.id === act.productId);
-      const displayName = act.patch.name || act.productName;
-      if (wantsCamera) {
-        uiDirectives.push({
-          type: 'open_camera',
-          targetType: 'existing_store',
-          storeSlug: act.storeSlug,
-          productId: act.productId,
-          productName: displayName
-        });
-      } else {
-        uiDirectives.push({
-          type: 'generate_ai_photo',
-          targetType: 'existing_store',
-          storeSlug: act.storeSlug,
-          productId: act.productId,
-          productName: displayName,
-          category: prod?.category
-        });
+  const rawReplyText = typeof parsed.reply === 'string' ? parsed.reply : '';
+  const hasPhotoDirective = uiDirectives.some(
+    (d) => d.type === 'generate_ai_photo' || d.type === 'open_camera'
+  );
+  const photoIntentRegex = /\b(?:image|images|photo|photos|picture|pictures)\b/i;
+  const actionPhotoRegex =
+    /\b(?:change|update|replace|new|generate|add|create|refresh|queued|generating|studio)\b.*\b(?:image|images|photo|photos|picture|pictures)\b/i;
+  const wantsCamera = /\b(?:camera|take\s+(?:a\s+)?photo)\b/i.test(effectiveUserText);
+
+  if (!hasPhotoDirective) {
+    const replyOrUserAskedPhoto =
+      actionPhotoRegex.test(effectiveUserText) || actionPhotoRegex.test(rawReplyText);
+
+    if (actions.some((a) => a.type === 'update_product' || a.type === 'add_product')) {
+      for (const act of actions) {
+        if (act.type === 'update_product') {
+          const summaryMentionsPhoto = photoIntentRegex.test(act.summary);
+          if (!summaryMentionsPhoto && !replyOrUserAskedPhoto) continue;
+          if (act.patch.imageUrl) continue;
+          const st = findStore(act.storeSlug);
+          const prod = st?.products?.find((p) => p.id === act.productId);
+          const displayName = act.patch.name || act.productName;
+          uiDirectives.push(
+            wantsCamera
+              ? {
+                  type: 'open_camera',
+                  targetType: 'existing_store',
+                  storeSlug: act.storeSlug,
+                  productId: act.productId,
+                  productName: displayName
+                }
+              : {
+                  type: 'generate_ai_photo',
+                  targetType: 'existing_store',
+                  storeSlug: act.storeSlug,
+                  productId: act.productId,
+                  productName: displayName,
+                  category: prod?.category
+                }
+          );
+        } else if (act.type === 'add_product' && !act.product.imageUrl && replyOrUserAskedPhoto) {
+          uiDirectives.push({
+            type: 'generate_ai_photo',
+            targetType: 'existing_store',
+            storeSlug: act.storeSlug,
+            productName: act.product.name,
+            category: act.product.category
+          });
+          photoPrompt = null;
+        }
+      }
+    } else if (replyOrUserAskedPhoto) {
+      const targetStore = findStore(effectiveUserText);
+      const products = targetStore?.products || [];
+      if (targetStore && products.length > 0) {
+        const asksAll = /\b(?:all(?:\s+\d+)?|every|each)\b/i.test(
+          `${effectiveUserText} ${rawReplyText}`
+        );
+        const matched = asksAll ? products : findAllMatchingProducts(effectiveUserText, products);
+        const targets = matched.length > 0 ? matched : products;
+        for (const prod of targets) {
+          uiDirectives.push(
+            wantsCamera
+              ? {
+                  type: 'open_camera',
+                  targetType: 'existing_store',
+                  storeSlug: targetStore.slug,
+                  productId: prod.id,
+                  productName: prod.name
+                }
+              : {
+                  type: 'generate_ai_photo',
+                  targetType: 'existing_store',
+                  storeSlug: targetStore.slug,
+                  productId: prod.id,
+                  productName: prod.name,
+                  category: prod.category
+                }
+          );
+        }
       }
     }
   }
@@ -1037,12 +1135,16 @@ export function sanitizeUnifiedCopilotOutput(opts: {
       : replyText.replace(/https?:\/\/[^\s]+/g, 'your store link');
   const transcript =
     typeof parsed.transcript === 'string' && parsed.transcript.trim() ? parsed.transcript.trim() : undefined;
+  const planSteps = Array.isArray(parsed.planSteps)
+    ? parsed.planSteps.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).slice(0, 8)
+    : undefined;
 
   return {
     mode,
     reply: replyText,
     spokenReply: spokenText,
     transcript,
+    planSteps,
     actions,
     uiDirectives,
     draftState: nextDraft,
@@ -1140,11 +1242,22 @@ export function tryInstantCopilotFastPath(opts: {
   sellerName?: string;
   isAdmin?: boolean;
   pendingConfirmation?: string | null;
+  interruptedContext?: InterruptedTurnContext | null;
 }): AssistantResponsePayload | null {
-  const { message, stores, activeStoreSlug, currentPath, draftState, origin, sellerName, isAdmin, pendingConfirmation } =
-    opts;
+  const {
+    message,
+    stores,
+    activeStoreSlug,
+    currentPath,
+    draftState,
+    origin,
+    sellerName,
+    isAdmin,
+    pendingConfirmation,
+    interruptedContext
+  } = opts;
   const trimmed = message.trim();
-  if (!trimmed || pendingConfirmation) return null;
+  if (!trimmed || pendingConfirmation || interruptedContext) return null;
   const lower = trimmed.toLowerCase();
 
   // 1. Simple greetings (avoid 8–10s Gemini roundtrip)

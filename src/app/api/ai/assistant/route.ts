@@ -8,7 +8,9 @@ import {
   runLocalCopilotFallback,
   sanitizeUnifiedCopilotOutput,
   tryInstantCopilotFastPath,
-  type CreateDraftState
+  type CreateDraftState,
+  type InterruptedTurnContext,
+  type LiveWorkspaceContext
 } from '@/lib/store-assistant';
 import { estimateTokensFromText, recordAiUsageEvent } from '@/lib/ai-usage';
 import { recordAiChatLog } from '@/lib/ai-chat-logs';
@@ -32,7 +34,26 @@ export async function GET(request: NextRequest) {
   });
 }
 
-const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
+
+function parseModelJsonObject(rawText: string): Record<string, unknown> {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      const sliced = cleaned.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1');
+      return JSON.parse(sliced) as Record<string, unknown>;
+    }
+    throw new Error(`Malformed JSON from AI model (${cleaned.slice(0, 80)})`);
+  }
+}
 
 interface LlmCallResult {
   parsed: Record<string, unknown>;
@@ -86,61 +107,81 @@ async function callGeminiText(
   let lastError = 'Gemini API request failed.';
   for (const model of GEMINI_MODELS) {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 2400,
-          responseMimeType: 'application/json'
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 2800,
+              responseMimeType: 'application/json'
+            }
+          })
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+          const parsed = parseModelJsonObject(rawText);
+          const meta = data?.usageMetadata as
+            | {
+                promptTokenCount?: number;
+                candidatesTokenCount?: number;
+                thoughtsTokenCount?: number;
+                totalTokenCount?: number;
+              }
+            | undefined;
+
+          const hasUsage =
+            typeof meta?.promptTokenCount === 'number' || typeof meta?.totalTokenCount === 'number';
+          const promptTokens = hasUsage
+            ? Number(meta?.promptTokenCount || 0)
+            : estimateTokensFromText(
+                `${systemPrompt}\n${history.map((h) => h.text).join('\n')}\n${message}`
+              );
+          const thoughtsTokens = Number(meta?.thoughtsTokenCount || 0);
+          const completionTokens = hasUsage
+            ? Number(meta?.candidatesTokenCount || 0) + thoughtsTokens
+            : estimateTokensFromText(rawText);
+          const totalTokens =
+            hasUsage && typeof meta?.totalTokenCount === 'number'
+              ? Number(meta.totalTokenCount)
+              : promptTokens + completionTokens;
+
+          return {
+            parsed,
+            model: (typeof data?.modelVersion === 'string' && data.modelVersion) || model,
+            usage: {
+              promptTokens,
+              completionTokens,
+              thoughtsTokens,
+              totalTokens,
+              estimatedTokens: !hasUsage
+            }
+          };
         }
-      })
-    });
 
-    if (res.ok) {
-      const data = await res.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-      const meta = data?.usageMetadata as
-        | {
-            promptTokenCount?: number;
-            candidatesTokenCount?: number;
-            thoughtsTokenCount?: number;
-            totalTokenCount?: number;
-          }
-        | undefined;
-
-      const hasUsage = typeof meta?.promptTokenCount === 'number' || typeof meta?.totalTokenCount === 'number';
-      const promptTokens = hasUsage
-        ? Number(meta?.promptTokenCount || 0)
-        : estimateTokensFromText(`${systemPrompt}\n${history.map((h) => h.text).join('\n')}\n${message}`);
-      const thoughtsTokens = Number(meta?.thoughtsTokenCount || 0);
-      const completionTokens = hasUsage
-        ? Number(meta?.candidatesTokenCount || 0) + thoughtsTokens
-        : estimateTokensFromText(rawText);
-      const totalTokens = hasUsage && typeof meta?.totalTokenCount === 'number'
-        ? Number(meta.totalTokenCount)
-        : promptTokens + completionTokens;
-
-      return {
-        parsed: JSON.parse(rawText) as Record<string, unknown>,
-        model: (typeof data?.modelVersion === 'string' && data.modelVersion) || model,
-        usage: {
-          promptTokens,
-          completionTokens,
-          thoughtsTokens,
-          totalTokens,
-          estimatedTokens: !hasUsage
+        const errText = await res.text();
+        lastError = `Gemini (${model}, ${res.status}): ${errText.slice(0, 200)}`;
+        if ([500, 502, 503].includes(res.status) && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
         }
-      };
-    }
-
-    const errText = await res.text();
-    lastError = `Gemini (${model}, ${res.status}): ${errText.slice(0, 200)}`;
-    if (![404, 429, 503].includes(res.status)) {
-      throw new Error(lastError);
+        if (![404, 429, 500, 502, 503].includes(res.status)) {
+          throw new Error(lastError);
+        }
+        break;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 450));
+          continue;
+        }
+      }
     }
   }
 
@@ -236,6 +277,8 @@ export async function POST(request: NextRequest) {
       currentPath?: string;
       previousPath?: string;
       pendingConfirmation?: string | null;
+      interruptedContext?: InterruptedTurnContext | null;
+      workspaceContext?: LiveWorkspaceContext | null;
       draftState?: CreateDraftState;
       provider?: 'auto' | 'gemini' | 'groq' | 'built-in';
       customApiKey?: string;
@@ -250,6 +293,14 @@ export async function POST(request: NextRequest) {
       typeof body.previousPath === 'string' ? body.previousPath.slice(0, 160) : undefined;
     const pendingConfirmation =
       typeof body.pendingConfirmation === 'string' ? body.pendingConfirmation.slice(0, 300) : null;
+    const interruptedContext =
+      body.interruptedContext && typeof body.interruptedContext === 'object'
+        ? body.interruptedContext
+        : null;
+    const workspaceContext =
+      body.workspaceContext && typeof body.workspaceContext === 'object'
+        ? body.workspaceContext
+        : null;
 
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
     requestMessage = message;
@@ -341,7 +392,8 @@ export async function POST(request: NextRequest) {
           origin,
           sellerName: user?.name || session.email.split('@')[0],
           isAdmin,
-          pendingConfirmation
+          pendingConfirmation,
+          interruptedContext
         });
         if (fastOutput) {
           emitStep({
@@ -398,7 +450,9 @@ export async function POST(request: NextRequest) {
       if (provider !== 'built-in') {
         emitStep({
           id: 'plan',
-          label: audioAttachment
+          label: interruptedContext
+            ? 'Merging your interruption into the in-progress workflow…'
+            : audioAttachment
             ? 'Understanding multi-step voice instructions…'
             : 'Planning all store actions & navigation steps…',
           status: 'active'
@@ -411,6 +465,8 @@ export async function POST(request: NextRequest) {
           previousPath: requestPreviousPath,
           isAdmin,
           pendingConfirmation,
+          interruptedContext,
+          workspaceContext,
           draftState,
           origin,
           sellerName: user?.name || session.email.split('@')[0]
@@ -461,6 +517,16 @@ export async function POST(request: NextRequest) {
           }
           if ((output.uiDirectives || []).some((d) => d.type === 'navigate' || d.type === 'navigate_back')) {
             summaryBits.push('navigating to target screen');
+          }
+
+          if (output.planSteps?.length) {
+            output.planSteps.forEach((stepLabel, idx) => {
+              emitStep({
+                id: `plan-step-${idx}`,
+                label: stepLabel,
+                status: 'done'
+              });
+            });
           }
 
           emitStep({

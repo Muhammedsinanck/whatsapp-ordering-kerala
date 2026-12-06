@@ -7,12 +7,19 @@ import { GoogleUser, Store } from '@/types';
 import {
   applyAssistantActions,
   type CreateDraftState,
+  type InterruptedTurnContext,
   type PhotoPromptSpec,
   type StoreAssistantAction,
   type StoreCreationDraft,
   type VoiceUiDirective
 } from '@/lib/store-assistant';
 import { uploadProductImage } from '@/lib/image-upload';
+import {
+  VOICE_DECISION_EVENT,
+  clearVoicePreview,
+  dispatchVoicePreview,
+  getStoredVoicePreview
+} from '@/lib/voice-preview';
 import { TEMPLATES } from '@/lib/templates';
 import CameraCaptureModal from '@/components/CameraCaptureModal';
 import {
@@ -56,12 +63,16 @@ interface ChatMessage {
   mode?: 'gemini' | 'groq' | 'built-in';
   steps?: AgentStep[];
   actions?: StoreAssistantAction[];
+  preparingPhotosCount?: number;
   photoPrompt?: PhotoPromptSpec | null;
   photoResolvedUrl?: string;
   photoSkipped?: boolean;
   applied?: boolean;
   cancelled?: boolean;
 }
+
+const CHAT_OPEN_STORAGE_KEY = 'kadalink_chatbot_open_v1';
+const CHAT_MSGS_STORAGE_KEY = 'kadalink_chatbot_msgs_v1';
 
 function isTrailingClause(transcript: string): boolean {
   const clean = transcript.trim().toLowerCase();
@@ -178,6 +189,19 @@ export default function GlobalSellerChatbot() {
   const isSpeakingRef = useRef(false);
   const isInFlightRef = useRef(false);
   const bargeInFramesRef = useRef(0);
+  const speechConfirmFramesRef = useRef(0);
+  const activeSpeechFramesRef = useRef(0);
+  const [hydratedEmail, setHydratedEmail] = useState<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const interruptedContextRef = useRef<InterruptedTurnContext | null>(null);
+  const inFlightRequestTextRef = useRef('');
+  const liveStepsRef = useRef<AgentStep[]>([]);
+  const activeTabRef = useRef<string>('products');
+  const lastCompletedSummaryRef = useRef<string>('');
+  const inFlightActionsRef = useRef<Array<{ type: string; summary: string; storeSlug?: string }>>([]);
+  const inFlightPhotosRef = useRef<
+    Array<{ productName: string; imageUrl: string; productId?: string; storeSlug?: string }>
+  >([]);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -265,6 +289,59 @@ export default function GlobalSellerChatbot() {
     return () => window.removeEventListener('auth-state-changed', checkSession);
   }, [pathname]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user?.email) return;
+    if (hydratedEmail === user.email) return;
+    try {
+      const savedOpen = sessionStorage.getItem(`${CHAT_OPEN_STORAGE_KEY}:${user.email}`);
+      if (savedOpen === '1') setIsOpen(true);
+      const savedMsgsRaw = sessionStorage.getItem(`${CHAT_MSGS_STORAGE_KEY}:${user.email}`);
+      if (savedMsgsRaw) {
+        const parsed = JSON.parse(savedMsgsRaw) as ChatMessage[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMessages(parsed.map((m) => ({ ...m, preparingPhotosCount: 0 })));
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setHydratedEmail(user.email);
+  }, [user?.email, hydratedEmail]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user?.email || hydratedEmail !== user.email) return;
+    try {
+      sessionStorage.setItem(`${CHAT_OPEN_STORAGE_KEY}:${user.email}`, isOpen ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [isOpen, user?.email, hydratedEmail]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !user?.email || hydratedEmail !== user.email) return;
+    try {
+      const slim = messages.slice(-18).map((m) => ({
+        ...m,
+        photoResolvedUrl:
+          m.photoResolvedUrl && m.photoResolvedUrl.startsWith('data:') && m.photoResolvedUrl.length > 4096
+            ? undefined
+            : m.photoResolvedUrl,
+        actions: m.actions?.map((a) => {
+          if (a.type === 'update_product' && a.patch.imageUrl?.startsWith('data:') && a.patch.imageUrl.length > 4096) {
+            return { ...a, patch: { ...a.patch, imageUrl: '' } };
+          }
+          if (a.type === 'add_product' && a.product.imageUrl?.startsWith('data:') && a.product.imageUrl.length > 4096) {
+            return { ...a, product: { ...a.product, imageUrl: '' } };
+          }
+          return a;
+        })
+      }));
+      sessionStorage.setItem(`${CHAT_MSGS_STORAGE_KEY}:${user.email}`, JSON.stringify(slim));
+    } catch {
+      // ignore quota overflow
+    }
+  }, [messages, user?.email, hydratedEmail]);
+
   const pushNavHistory = useCallback((url: string) => {
     const clean = url || '/';
     const stack = navHistoryRef.current;
@@ -288,8 +365,9 @@ export default function GlobalSellerChatbot() {
 
   useEffect(() => {
     const handleActiveStoreChange = (e: Event) => {
-      const detail = (e as CustomEvent<{ slug?: string }>).detail;
+      const detail = (e as CustomEvent<{ slug?: string; tab?: string }>).detail;
       setActiveStoreSlug(detail?.slug);
+      if (detail?.tab) activeTabRef.current = detail.tab;
     };
 
     const handleOpenChatbot = (e: Event) => {
@@ -309,13 +387,28 @@ export default function GlobalSellerChatbot() {
       }
     };
 
+    const handleVoiceDecision = (e: Event) => {
+      const detail = (e as CustomEvent<{ decision?: 'confirm' | 'cancel'; msgId?: string }>).detail;
+      if (!detail?.msgId) return;
+      const targetMsg = messages.find((m) => m.id === detail.msgId && m.actions && m.actions.length > 0);
+      if (!targetMsg || targetMsg.applied || targetMsg.cancelled) return;
+      if (detail.decision === 'confirm') {
+        if ((targetMsg.preparingPhotosCount || 0) > 0) return;
+        void confirmMessageActions(targetMsg);
+      } else if (detail.decision === 'cancel') {
+        handleCancelActions(targetMsg.id, targetMsg.actions!, 'action');
+      }
+    };
+
     window.addEventListener('kadalink-active-store', handleActiveStoreChange);
     window.addEventListener('open-seller-chatbot', handleOpenChatbot);
+    window.addEventListener(VOICE_DECISION_EVENT, handleVoiceDecision);
     return () => {
       window.removeEventListener('kadalink-active-store', handleActiveStoreChange);
       window.removeEventListener('open-seller-chatbot', handleOpenChatbot);
+      window.removeEventListener(VOICE_DECISION_EVENT, handleVoiceDecision);
     };
-  }, [serverKeys.gemini, serverKeys.groq]);
+  }, [serverKeys.gemini, serverKeys.groq, messages]);
 
   useEffect(() => {
     if (!isOpen || !user) return;
@@ -354,6 +447,11 @@ export default function GlobalSellerChatbot() {
   }, []);
 
   const shutdownAlwaysOnMic = useCallback(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    isInFlightRef.current = false;
+    isSpeakingRef.current = false;
+    interruptedContextRef.current = null;
     isMicOnRef.current = false;
     setIsMicOn(false);
     setHearingSpeech(false);
@@ -395,6 +493,8 @@ export default function GlobalSellerChatbot() {
     if (recorderRef.current && recorderRef.current.state === 'recording') return;
 
     hasSpokenRef.current = false;
+    speechConfirmFramesRef.current = 0;
+    activeSpeechFramesRef.current = 0;
     lastSpeechTsRef.current = Date.now();
     turnStartTsRef.current = Date.now();
     discardSegmentRef.current = false;
@@ -478,7 +578,9 @@ export default function GlobalSellerChatbot() {
             return;
           }
 
-          if (blob.size < 450 && !hint) {
+          const cleanHint = hint.trim();
+          const speechFrames = activeSpeechFramesRef.current;
+          if ((blob.size < 450 && cleanHint.length < 2) || (cleanHint.length < 2 && speechFrames < 5)) {
             turnLockedRef.current = false;
             if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 120);
             return;
@@ -486,7 +588,6 @@ export default function GlobalSellerChatbot() {
 
           // Text-first speed optimization: if Web Speech API already transcribed clear speech (>= 3 chars),
           // send clean text immediately (~10ms-1s) instead of uploading a heavy audio blob (~8-10s)!
-          const cleanHint = hint.trim();
           if (cleanHint.length >= 3) {
             await sendMessageRef.current(cleanHint);
             return;
@@ -553,9 +654,9 @@ export default function GlobalSellerChatbot() {
         }
         const rms = Math.sqrt(sumSq / samples.length);
 
-        // Live Barge-In: if Asha is speaking (and not waiting on an API call), interrupting her by voice immediately wakes the mic!
+        // Live Barge-In: interrupting while Asha is speaking immediately cancels TTS and wakes the mic!
         if (turnLockedRef.current) {
-          if (isSpeakingRef.current && !isInFlightRef.current && rms > VAD_SPEECH_RMS * 1.9) {
+          if (isSpeakingRef.current && rms > VAD_SPEECH_RMS * 1.9) {
             bargeInFramesRef.current += 1;
             if (bargeInFramesRef.current >= 2) {
               bargeInFramesRef.current = 0;
@@ -584,14 +685,48 @@ export default function GlobalSellerChatbot() {
         setAudioLevel(Math.min(1, rms * 9));
 
         const now = Date.now();
-        if (rms > VAD_SPEECH_RMS) {
-          if (!hasSpokenRef.current) {
-            turnStartTsRef.current = now;
+        const hasRecognizedWords = liveTranscriptRef.current.trim().length >= 2;
+        if (rms > VAD_SPEECH_RMS || hasRecognizedWords) {
+          if (rms > VAD_SPEECH_RMS) {
+            speechConfirmFramesRef.current += 1;
+            activeSpeechFramesRef.current += 1;
           }
-          hasSpokenRef.current = true;
-          lastSpeechTsRef.current = now;
-          setHoldingForMore(false);
-          setHearingSpeech(true);
+          const confirmedVoice = hasRecognizedWords || speechConfirmFramesRef.current >= 3;
+          if (confirmedVoice) {
+            if (!hasSpokenRef.current) {
+              turnStartTsRef.current = now;
+              // Mid-step Voice Interruption: only abort in-flight work after sustained human voice (~210ms)
+              // or real transcript words so a brief noise click never kills a multi-step flow!
+              if (isInFlightRef.current) {
+                interruptedContextRef.current = {
+                  originalRequest: inFlightRequestTextRef.current,
+                  completedSteps: liveStepsRef.current
+                    .filter((s) => s.status === 'done')
+                    .map((s) => s.label),
+                  stagedActions: [...inFlightActionsRef.current],
+                  completedPhotos: [...inFlightPhotosRef.current]
+                };
+                abortControllerRef.current?.abort();
+                abortControllerRef.current = null;
+                isInFlightRef.current = false;
+                setThinking(false);
+                setLiveSteps((prev) => [
+                  ...prev.map((s) => (s.status === 'active' ? { ...s, status: 'done' as const } : s)),
+                  {
+                    id: 'interrupt',
+                    label: 'Interrupted — adding your new voice instruction to context…',
+                    status: 'active'
+                  }
+                ]);
+              }
+            }
+            hasSpokenRef.current = true;
+            lastSpeechTsRef.current = now;
+            setHoldingForMore(false);
+            setHearingSpeech(true);
+          }
+        } else {
+          speechConfirmFramesRef.current = 0;
         }
 
         const silenceElapsed = now - lastSpeechTsRef.current;
@@ -866,83 +1001,75 @@ export default function GlobalSellerChatbot() {
       return;
     }
 
-    const targetMsg = messages.find((m) => m.id === msgId);
-    const hasPendingAdd = targetMsg?.actions?.some((a) => a.type === 'add_product');
-
-    if (hasPendingAdd) {
-      window.dispatchEvent(
-        new CustomEvent('kadalink-voice-command', { detail: { type: 'set_product_photo', imageUrl } })
-      );
-      const followText = `${sourceLabel} attached to "${photoPrompt.productName}" — say "Yes" or tap below to confirm and save!`;
-      if (!options?.queueForConfirm) speakReply(followText);
-      setMessages((prev) => [
-        ...prev.map((m) =>
-          m.id === msgId
-            ? {
-                ...m,
-                photoResolvedUrl: imageUrl,
-                actions: m.actions?.map((a) =>
-                  a.type === 'add_product' &&
-                  a.product.name.toLowerCase() === photoPrompt.productName.toLowerCase()
-                    ? { ...a, product: { ...a.product, imageUrl } }
-                    : a
-                )
-              }
-            : m
-        ),
-        ...(options?.queueForConfirm
-          ? []
-          : [
-              {
-                id: `followup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                role: 'assistant' as const,
-                mode: (hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in') as ChatMessage['mode'],
-                text: followText
-              }
-            ])
-      ]);
-      return;
-    }
-
-    // Existing live product photo update -> merge cleanly into existing update_product action if present!
     if (photoPrompt.storeSlug) {
+      let matchedPendingAdd = false;
       setMessages((prev) =>
         prev.map((m) => {
           if (m.id !== msgId) return m;
           const actionsList = m.actions || [];
-          const matchIdx = actionsList.findIndex(
+          const hasMatchingAdd = actionsList.some(
             (a) =>
-              a.type === 'update_product' &&
+              a.type === 'add_product' &&
               a.storeSlug === photoPrompt.storeSlug &&
-              ((photoPrompt.productId && a.productId === photoPrompt.productId) ||
-                a.productName.toLowerCase() === photoPrompt.productName.toLowerCase())
+              a.product.name.toLowerCase() === photoPrompt.productName.toLowerCase()
           );
 
           let nextActions: StoreAssistantAction[];
-          if (matchIdx >= 0) {
-            nextActions = actionsList.map((a, idx) =>
-              idx === matchIdx && a.type === 'update_product'
+          if (hasMatchingAdd) {
+            matchedPendingAdd = true;
+            nextActions = actionsList.map((a) =>
+              a.type === 'add_product' &&
+              a.storeSlug === photoPrompt.storeSlug &&
+              a.product.name.toLowerCase() === photoPrompt.productName.toLowerCase()
                 ? {
                     ...a,
-                    patch: { ...a.patch, imageUrl },
-                    summary: a.summary.includes('photo') ? a.summary : `${a.summary} + new photo`
+                    product: { ...a.product, imageUrl },
+                    summary: a.summary.includes('photo') ? a.summary : `${a.summary} + photo`
                   }
                 : a
             );
           } else {
-            nextActions = [
-              ...actionsList,
-              {
-                type: 'update_product',
-                storeSlug: photoPrompt.storeSlug!,
-                storeName: photoPrompt.storeSlug!,
-                productId: photoPrompt.productId || '',
-                productName: photoPrompt.productName,
-                summary: `Update photo for "${photoPrompt.productName}"`,
-                patch: { imageUrl }
-              }
-            ];
+            const matchIdx = actionsList.findIndex(
+              (a) =>
+                a.type === 'update_product' &&
+                a.storeSlug === photoPrompt.storeSlug &&
+                ((photoPrompt.productId && a.productId === photoPrompt.productId) ||
+                  a.productName.toLowerCase() === photoPrompt.productName.toLowerCase())
+            );
+            if (matchIdx >= 0) {
+              nextActions = actionsList.map((a, idx) =>
+                idx === matchIdx && a.type === 'update_product'
+                  ? {
+                      ...a,
+                      patch: { ...a.patch, imageUrl },
+                      summary: a.summary.includes('photo') ? a.summary : `${a.summary} + new photo`
+                    }
+                  : a
+              );
+            } else {
+              nextActions = [
+                ...actionsList,
+                {
+                  type: 'update_product',
+                  storeSlug: photoPrompt.storeSlug!,
+                  storeName: photoPrompt.storeSlug!,
+                  productId: photoPrompt.productId || '',
+                  productName: photoPrompt.productName,
+                  summary: `Update photo for "${photoPrompt.productName}"`,
+                  patch: { imageUrl }
+                }
+              ];
+            }
           }
+
+          dispatchVoicePreview({
+            active: true,
+            stepLabel: `Photo ready for ${photoPrompt.productName}`,
+            targetStoreSlug: photoPrompt.storeSlug,
+            highlightProductId: photoPrompt.productId,
+            stagedActions: nextActions,
+            pendingConfirmMsgId: msgId
+          });
 
           return {
             ...m,
@@ -954,8 +1081,14 @@ export default function GlobalSellerChatbot() {
         })
       );
 
+      if (matchedPendingAdd) {
+        window.dispatchEvent(
+          new CustomEvent('kadalink-voice-command', { detail: { type: 'set_product_photo', imageUrl } })
+        );
+      }
+
       if (!options?.queueForConfirm) {
-        const promptText = `Photo preview ready for "${photoPrompt.productName}". Should I save this photo? Say "Yes" to confirm, or Cancel.`;
+        const promptText = `Photo preview ready for "${photoPrompt.productName}". Should I save this? Say "Yes" to confirm, or Cancel.`;
         speakReply(promptText);
         setMessages((prev) => [
           ...prev,
@@ -987,7 +1120,7 @@ export default function GlobalSellerChatbot() {
   const handleGenerateAiPhoto = async (
     msgId: string,
     photoPrompt: PhotoPromptSpec,
-    options?: { queueForConfirm?: boolean }
+    options?: { queueForConfirm?: boolean; signal?: AbortSignal }
   ): Promise<boolean> => {
     setBusyPhotoMsgId(msgId);
     setErrorMsg('');
@@ -995,6 +1128,7 @@ export default function GlobalSellerChatbot() {
       const res = await fetch('/api/ai/generate-image', {
         method: 'POST',
         credentials: 'include',
+        signal: options?.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           productName: photoPrompt.productName,
@@ -1008,10 +1142,19 @@ export default function GlobalSellerChatbot() {
         reportErrorAndLog(data.error || `Could not generate AI image for "${photoPrompt.productName}".`);
         return false;
       }
+      inFlightPhotosRef.current.push({
+        productName: photoPrompt.productName,
+        imageUrl: data.url,
+        productId: photoPrompt.productId,
+        storeSlug: photoPrompt.storeSlug
+      });
       window.dispatchEvent(new CustomEvent('kadalink-ai-usage-changed'));
       await attachResolvedPhoto(msgId, photoPrompt, data.url, 'AI studio photo', options);
       return true;
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return false;
+      }
       reportErrorAndLog(
         `Network error generating image for "${photoPrompt.productName}".`,
         err instanceof Error ? err.message : undefined
@@ -1076,6 +1219,8 @@ export default function GlobalSellerChatbot() {
         }
       }
 
+      clearVoicePreview();
+      lastCompletedSummaryRef.current = actions.map((a) => a.summary).join('; ');
       notifyStoresChanged();
       logConfirmationAudit('confirmed', actions, 'action');
       setMessages((prev) => [
@@ -1112,6 +1257,7 @@ export default function GlobalSellerChatbot() {
   };
 
   const handleCancelActions = (msgId: string, actions: StoreAssistantAction[], via: 'voice' | 'action' = 'action') => {
+    clearVoicePreview();
     logConfirmationAudit('cancelled', actions, via);
     const cancelText = 'Okay, cancelled — nothing was saved or changed.';
     speakReply(cancelText);
@@ -1142,6 +1288,8 @@ export default function GlobalSellerChatbot() {
         return;
       }
 
+      clearVoicePreview();
+      lastCompletedSummaryRef.current = `Created store "${created.name}"`;
       setDraftState({ products: [] });
       setActiveStoreSlug(created.slug);
       notifyStoresChanged();
@@ -1183,6 +1331,8 @@ export default function GlobalSellerChatbot() {
         reportErrorAndLog(err.error || 'Could not delete store.');
         return;
       }
+      clearVoicePreview();
+      lastCompletedSummaryRef.current = `Deleted store "${storeName}"`;
       if (activeStoreSlug === storeSlug) setActiveStoreSlug(undefined);
       notifyStoresChanged();
       speakReply(`Done. ${storeName} has been deleted.`);
@@ -1217,7 +1367,8 @@ export default function GlobalSellerChatbot() {
     assistantMsgId: string,
     directives: VoiceUiDirective[] | undefined,
     resolvedActions: StoreAssistantAction[],
-    resolvedDraft: CreateDraftState
+    resolvedDraft: CreateDraftState,
+    signal?: AbortSignal
   ) => {
     if (!directives || directives.length === 0) return;
 
@@ -1277,8 +1428,41 @@ export default function GlobalSellerChatbot() {
       }
     }
 
-    // Execute ONLY the final destination navigation so multi-store workflows land smoothly without intermediate flicker
+    const firstActionWithProduct = resolvedActions.find(
+      (a): a is Extract<typeof a, { productId: string }> => 'productId' in a && Boolean(a.productId)
+    );
+    const touchedSlugs = Array.from(
+      new Set(
+        resolvedActions
+          .map((a) => ('storeSlug' in a ? a.storeSlug : undefined))
+          .filter((s): s is string => Boolean(s))
+      )
+    );
+
+    if (resolvedActions.length > 0) {
+      dispatchVoicePreview({
+        active: true,
+        stepLabel: `Previewing ${resolvedActions.length} staged change${resolvedActions.length === 1 ? '' : 's'}`,
+        targetStoreSlug: touchedSlugs[0],
+        highlightProductId: firstActionWithProduct?.productId,
+        stagedActions: resolvedActions,
+        pendingConfirmMsgId: assistantMsgId
+      });
+    }
+
+    // Visual showcase across multiple stores if seller chained Store A edits + Store B destination
     const finalNav = navDirectives[navDirectives.length - 1];
+    if (touchedSlugs.length > 1 && touchedSlugs[0] && finalNav) {
+      navigateForDirective({
+        type: 'navigate',
+        path: `/dashboard?store=${encodeURIComponent(touchedSlugs[0])}&tab=products`,
+        storeSlug: touchedSlugs[0],
+        tab: 'products'
+      });
+      await new Promise((r) => setTimeout(r, 850));
+      if (signal?.aborted) return;
+    }
+
     if (finalNav) {
       if (finalNav.type === 'navigate') {
         navigateForDirective(finalNav);
@@ -1299,34 +1483,55 @@ export default function GlobalSellerChatbot() {
     }
 
     if (generateTasks.length > 0) {
-      const photoStepLabel = `Generating ${generateTasks.length} new AI product photo${generateTasks.length === 1 ? '' : 's'}…`;
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantMsgId
-            ? {
-                ...m,
-                steps: [...(m.steps || []), { id: 'photos', label: photoStepLabel, status: 'active' }]
-              }
-            : m
-        )
-      );
-
       let generatedCount = 0;
       const isMultiOrExisting = generateTasks.length > 1 || generateTasks[0].targetType === 'existing_store';
-      // Run bounded parallel batches of 3 for fast generation without rate-limit spikes
-      for (let i = 0; i < generateTasks.length; i += 3) {
-        const batch = generateTasks.slice(i, i + 3);
-        const results = await Promise.all(
-          batch.map((spec) => handleGenerateAiPhoto(assistantMsgId, spec, { queueForConfirm: isMultiOrExisting }))
+
+      for (let i = 0; i < generateTasks.length; i++) {
+        if (signal?.aborted) break;
+        const spec = generateTasks[i];
+        const stepLabel = `Generating studio photo ${i + 1} of ${generateTasks.length}: "${spec.productName}"…`;
+        setLiveSteps([{ id: 'photos', label: stepLabel, status: 'active' }]);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  steps: [
+                    ...(m.steps || []).filter((s) => s.id !== 'photos'),
+                    { id: 'photos', label: stepLabel, status: 'active' }
+                  ]
+                }
+              : m
+          )
         );
-        generatedCount += results.filter(Boolean).length;
+
+        const ok = await handleGenerateAiPhoto(assistantMsgId, spec, {
+          queueForConfirm: isMultiOrExisting,
+          signal
+        });
+        if (ok) generatedCount += 1;
+
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, preparingPhotosCount: Math.max(0, (m.preparingPhotosCount || 0) - 1) }
+              : m
+          )
+        );
+
+        if (i < generateTasks.length - 1 && !signal?.aborted) {
+          await new Promise((r) => setTimeout(r, 280));
+        }
       }
+      setLiveSteps([]);
+      if (signal?.aborted) return;
 
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
             ? {
                 ...m,
+                preparingPhotosCount: 0,
                 steps: (m.steps || []).map((s) =>
                   s.id === 'photos'
                     ? {
@@ -1345,7 +1550,7 @@ export default function GlobalSellerChatbot() {
         const names = generateTasks.map((g) => `"${g.productName}"`).join(', ');
         const msgText =
           generateTasks[0].targetType === 'existing_store'
-            ? `Ready with ${generatedCount} new photo${generatedCount === 1 ? '' : 's'} (${names}). Should I save all changes now? Say "Yes" to confirm, or Cancel.`
+            ? `All ${generatedCount} new studio photo${generatedCount === 1 ? '' : 's'} ready (${names})! Tap Confirm or say "Yes" to save.`
             : `Generated ${generatedCount} studio photo${generatedCount === 1 ? '' : 's'} for ${names}!`;
         speakReply(msgText);
         setMessages((prev) => [
@@ -1382,6 +1587,16 @@ export default function GlobalSellerChatbot() {
     // Immediate hands-free Confirm/Cancel when unambiguous text/transcript is already available
     if (pendingConfirmMsg && trimmed && !options?.audioBase64) {
       if (isVoiceConfirmPhrase(trimmed)) {
+        if ((pendingConfirmMsg.preparingPhotosCount || 0) > 0) {
+          const waitText = `Still finishing ${pendingConfirmMsg.preparingPhotosCount} AI studio photo(s) — one moment, then I will confirm!`;
+          speakReply(waitText);
+          setMessages((prev) => [
+            ...prev,
+            { id: `u-${Date.now()}`, role: 'user', text: trimmed },
+            { id: `wait-${Date.now()}`, role: 'assistant', mode: 'built-in', text: waitText }
+          ]);
+          return;
+        }
         turnLockedRef.current = true;
         setInput('');
         setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: trimmed }]);
@@ -1398,20 +1613,42 @@ export default function GlobalSellerChatbot() {
       }
     }
 
-    turnLockedRef.current = true;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    const pendingInterruption = interruptedContextRef.current;
+    interruptedContextRef.current = null;
+    inFlightRequestTextRef.current =
+      pendingInterruption?.originalRequest && trimmed
+        ? `${pendingInterruption.originalRequest} -> [Update: ${trimmed}]`
+        : trimmed || 'Voice request';
+    inFlightActionsRef.current = [];
+    inFlightPhotosRef.current = [];
+
     isInFlightRef.current = true;
     const initialSteps = getInitialAgentSteps(trimmed, Boolean(options?.audioBase64));
     const currentStepsList: AgentStep[] = [...initialSteps];
+    liveStepsRef.current = currentStepsList;
     setLiveSteps(currentStepsList);
     setThinking(true);
     setErrorMsg('');
+
+    // Keep standby voice interruption armed immediately while SSE steps & batch photo generation run
+    if (isMicOnRef.current) {
+      turnLockedRef.current = false;
+      setTimeout(() => {
+        if (isMicOnRef.current && isInFlightRef.current && !isSpeakingRef.current) {
+          beginListeningTurnRef.current();
+        }
+      }, 60);
+    }
 
     const upsertLiveStep = (incoming: AgentStep) => {
       const idx = currentStepsList.findIndex((s) => s.id === incoming.id);
       if (idx >= 0) {
         currentStepsList[idx] = incoming;
       } else {
-        // Mark previous active steps done cleanly when next phase starts
         for (let k = 0; k < currentStepsList.length; k++) {
           if (currentStepsList[k].status === 'active') {
             currentStepsList[k] = { ...currentStepsList[k], status: 'done' };
@@ -1419,6 +1656,7 @@ export default function GlobalSellerChatbot() {
         }
         currentStepsList.push(incoming);
       }
+      liveStepsRef.current = [...currentStepsList];
       setLiveSteps([...currentStepsList]);
     };
 
@@ -1448,6 +1686,7 @@ export default function GlobalSellerChatbot() {
       const res = await fetch('/api/ai/assistant', {
         method: 'POST',
         credentials: 'include',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: trimmed,
@@ -1462,6 +1701,20 @@ export default function GlobalSellerChatbot() {
           pendingConfirmation: pendingConfirmMsg
             ? pendingConfirmMsg.actions!.map((a) => a.summary).join('; ')
             : null,
+          interruptedContext: pendingInterruption,
+          workspaceContext: {
+            activeTab: activeTabRef.current,
+            lastCompletedSummary: lastCompletedSummaryRef.current || undefined,
+            previewingSummaries: getStoredVoicePreview()?.stagedActions?.map((a) => a.summary),
+            pendingConfirmationActions: pendingConfirmMsg?.actions?.map((a) => ({
+              type: a.type,
+              summary: a.summary,
+              storeSlug: 'storeSlug' in a ? a.storeSlug : undefined,
+              productId: 'productId' in a ? a.productId : undefined,
+              productName:
+                'productName' in a ? a.productName : a.type === 'add_product' ? a.product.name : undefined
+            }))
+          },
           draftState: options?.overrideDraft ?? draftState,
           provider,
           customApiKey: customApiKey.trim() || undefined
@@ -1524,6 +1777,7 @@ export default function GlobalSellerChatbot() {
         data = jsonData;
       }
 
+      if (controller.signal.aborted) return;
       if (!data) {
         reportErrorAndLog('Assistant finished without a response.');
         return;
@@ -1559,15 +1813,29 @@ export default function GlobalSellerChatbot() {
 
       const assistantMsgId = `a-${Date.now()}`;
       const nextActions = Array.isArray(data.actions) ? (data.actions as StoreAssistantAction[]) : [];
+      inFlightActionsRef.current = nextActions.map((a) => ({
+        type: a.type,
+        summary: a.summary,
+        storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
+      }));
       const completedSteps: AgentStep[] = currentStepsList.map((s) => ({ ...s, status: 'done' as const }));
       setLiveSteps([]);
 
+      const directivesList = (data.uiDirectives as VoiceUiDirective[] | undefined) || [];
+      const photoJobCount = directivesList.filter((d) => d.type === 'generate_ai_photo').length;
+      const hasPhotoWork = photoJobCount > 0;
+
       setMessages((prev) => [
-        ...prev.map((m) =>
-          m.id === userMsgId && typeof data.transcript === 'string' && data.transcript.trim()
-            ? { ...m, text: `🎙️ "${data.transcript.trim()}"` }
-            : m
-        ),
+        ...prev.map((m) => {
+          if (m.id === userMsgId && typeof data.transcript === 'string' && data.transcript.trim()) {
+            return { ...m, text: `🎙️ "${data.transcript.trim()}"` };
+          }
+          // Supersede any stale pending confirmation card when replacement actions or photo updates arrive
+          if ((nextActions.length > 0 || hasPhotoWork) && m.actions?.length && !m.applied && !m.cancelled) {
+            return { ...m, cancelled: true };
+          }
+          return m;
+        }),
         {
           id: assistantMsgId,
           role: 'assistant',
@@ -1575,30 +1843,40 @@ export default function GlobalSellerChatbot() {
           mode: (data.mode as ChatMessage['mode']) || 'gemini',
           steps: completedSteps.filter((s) => s.id !== 'init'),
           actions: nextActions,
+          preparingPhotosCount: photoJobCount,
           photoPrompt: (data.photoPrompt as PhotoPromptSpec | null) || null
         }
       ]);
 
-      spokeOut = true;
-      speakReply(String(data.spokenReply || data.reply || ''));
-      await executeUiDirectives(
-        assistantMsgId,
-        data.uiDirectives as VoiceUiDirective[] | undefined,
-        nextActions,
-        nextDraft
-      );
+      if (!hasPhotoWork) {
+        spokeOut = true;
+        speakReply(String(data.spokenReply || data.reply || ''));
+        await executeUiDirectives(assistantMsgId, directivesList, nextActions, nextDraft, controller.signal);
+      } else {
+        // Keep standby interruption mic active while photos generate, then speak completion prompt once ready
+        await executeUiDirectives(assistantMsgId, directivesList, nextActions, nextDraft, controller.signal);
+        if (!controller.signal.aborted) {
+          spokeOut = true;
+          speakReply(String(data.spokenReply || data.reply || ''));
+        }
+      }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return;
+      }
       reportErrorAndLog(
         'Network error reaching assistant.',
         err instanceof Error ? err.message : undefined
       );
     } finally {
-      isInFlightRef.current = false;
-      setThinking(false);
-      setLiveSteps([]);
-      if (!spokeOut) {
-        turnLockedRef.current = false;
-        if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 250);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        isInFlightRef.current = false;
+        setThinking(false);
+        if (!spokeOut && !interruptedContextRef.current) {
+          turnLockedRef.current = false;
+          if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 120);
+        }
       }
     }
   };
@@ -1660,14 +1938,41 @@ export default function GlobalSellerChatbot() {
     />
   );
 
+  const renderTopHud = () => {
+    const activeStepText =
+      thinking && liveSteps.length > 0
+        ? liveSteps[liveSteps.length - 1]?.label
+        : holdingForMore
+        ? 'Pause detected — listening if you have more instructions…'
+        : isSpeaking
+        ? 'Asha speaking… speak anytime to interrupt'
+        : null;
+
+    if (!activeStepText) return null;
+
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed top-16 sm:top-4 inset-x-3 sm:left-1/2 sm:-translate-x-1/2 sm:inset-x-auto sm:max-w-lg z-50 pointer-events-none flex items-center justify-center"
+      >
+        <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full bg-slate-900/95 backdrop-blur-md text-white px-4 py-2 text-xs font-bold shadow-2xl border border-emerald-400/40 max-w-full">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+          <span className="truncate">{activeStepText}</span>
+        </div>
+      </div>
+    );
+  };
+
   if (!isOpen) {
     return (
       <>
+        {renderTopHud()}
         {/* Single Floating Responsive Voice Dock */}
         <div className="fixed bottom-3 start-3 end-3 sm:end-auto sm:bottom-4 sm:start-4 z-50 flex items-center justify-between sm:justify-start gap-2 rounded-full bg-slate-900/95 backdrop-blur-md text-white p-1.5 pe-3 shadow-2xl border border-emerald-400/40 max-w-full sm:w-auto">
           <button
             type="button"
-            onClick={user ? toggleAlwaysOnMic : () => setIsOpen(true)}
+            onClick={handleOpenAndStartVoice}
             aria-label="Open Seller AI Assistant"
             className={`inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-all cursor-pointer ${
               isMicOn
@@ -1690,11 +1995,13 @@ export default function GlobalSellerChatbot() {
               {!user
                 ? 'Voice Store Assistant'
                 : thinking
-                ? 'Updating…'
+                ? liveSteps[liveSteps.length - 1]?.label || 'Working…'
                 : isSpeaking
                 ? 'Asha speaking…'
                 : hearingSpeech
-                ? liveTranscript || 'Hearing you…'
+                ? holdingForMore
+                  ? 'Listening for more…'
+                  : liveTranscript || 'Hearing you…'
                 : isMicOn
                 ? 'Mic Always On · Speak'
                 : 'Voice Store Assistant'}
@@ -1720,6 +2027,7 @@ export default function GlobalSellerChatbot() {
 
   return (
     <>
+      {renderTopHud()}
       <aside
         aria-label="KadaLink Voice Store Assistant"
         className="fixed inset-x-2 bottom-2 sm:inset-x-auto sm:bottom-4 sm:start-4 z-50 sm:w-[400px] rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[82dvh]"
@@ -2117,12 +2425,18 @@ export default function GlobalSellerChatbot() {
                               <div className="flex items-center gap-2 pt-0.5">
                                 <button
                                   type="button"
-                                  disabled={busyActionMsgId === msg.id}
+                                  disabled={busyActionMsgId === msg.id || (msg.preparingPhotosCount || 0) > 0}
                                   onClick={() => void handleApplyEditActions(msg.id, msg.actions!)}
                                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                                 >
                                   <Check className="w-3.5 h-3.5" />
-                                  <span>{busyActionMsgId === msg.id ? 'Saving...' : 'Yes, Confirm & Save'}</span>
+                                  <span>
+                                    {(msg.preparingPhotosCount || 0) > 0
+                                      ? `Preparing ${msg.preparingPhotosCount} Photo${msg.preparingPhotosCount === 1 ? '' : 's'}…`
+                                      : busyActionMsgId === msg.id
+                                      ? 'Saving...'
+                                      : 'Yes, Confirm & Save'}
+                                  </span>
                                 </button>
                                 <button
                                   type="button"

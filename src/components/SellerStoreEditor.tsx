@@ -11,6 +11,12 @@ import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber } from '@/lib/countries';
 import { uploadProductImage } from '@/lib/image-upload';
 import {
+  VOICE_DECISION_EVENT,
+  VOICE_PREVIEW_EVENT,
+  getStoredVoicePreview,
+  type VoiceWorkspacePreviewState
+} from '@/lib/voice-preview';
+import {
   Palette,
   Package,
   Settings,
@@ -29,6 +35,7 @@ import {
   MessageCircle,
   Shield,
   Cpu,
+  Sparkles,
   X
 } from 'lucide-react';
 
@@ -108,6 +115,7 @@ export default function SellerStoreEditor({
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [voicePreview, setVoicePreview] = useState<VoiceWorkspacePreviewState | null>(null);
   const [productForm, setProductForm] = useState({
     name: '',
     description: '',
@@ -121,6 +129,41 @@ export default function SellerStoreEditor({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [store.id, initialTab]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('kadalink-active-store', { detail: { slug: store.slug, tab: activeTab } })
+    );
+  }, [store.slug, activeTab]);
+
+  useEffect(() => {
+    const syncStored = () => setVoicePreview(getStoredVoicePreview());
+    syncStored();
+
+    const onPreview = (e: Event) => {
+      const detail = (e as CustomEvent<VoiceWorkspacePreviewState>).detail;
+      setVoicePreview(detail?.active ? detail : null);
+    };
+    window.addEventListener(VOICE_PREVIEW_EVENT, onPreview);
+    return () => window.removeEventListener(VOICE_PREVIEW_EVENT, onPreview);
+  }, [store.slug]);
+
+  useEffect(() => {
+    if (!voicePreview?.active) return;
+    const focusId =
+      voicePreview.highlightProductId ||
+      voicePreview.stagedActions.find(
+        (a): a is Extract<typeof a, { type: 'update_product' }> =>
+          a.type === 'update_product' && a.storeSlug === store.slug
+      )?.productId;
+    if (focusId && activeTab === 'products') {
+      const timer = setTimeout(() => {
+        const el = document.getElementById(`product-card-${focusId}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 150);
+      return () => clearTimeout(timer);
+    }
+  }, [voicePreview, store.slug, activeTab]);
 
   useEffect(() => {
     const onVoiceCommand = (e: Event) => {
@@ -337,6 +380,60 @@ export default function SellerStoreEditor({
         </div>
       </div>
 
+      {/* Live AI Voice Preview Banner (shows staged changes on this store right on screen!) */}
+      {(() => {
+        const storeActions = voicePreview?.active
+          ? voicePreview.stagedActions.filter((a) => 'storeSlug' in a && a.storeSlug === store.slug)
+          : [];
+        if (storeActions.length === 0) return null;
+        return (
+          <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-950 text-white p-4 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fadeIn">
+            <div className="space-y-1 min-w-0">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Live Voice Preview ({storeActions.length} staged change{storeActions.length === 1 ? '' : 's'})</span>
+              </div>
+              <p className="text-xs font-semibold text-slate-100 truncate">
+                {voicePreview?.stepLabel || storeActions.map((a) => a.summary).join(' • ')}
+              </p>
+            </div>
+            {voicePreview?.pendingConfirmMsgId && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={voicePreview.isBusy}
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent(VOICE_DECISION_EVENT, {
+                        detail: { decision: 'confirm', msgId: voicePreview.pendingConfirmMsgId }
+                      })
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{voicePreview.isBusy ? 'Saving…' : 'Confirm & Save'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={voicePreview.isBusy}
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent(VOICE_DECISION_EVENT, {
+                        detail: { decision: 'cancel', msgId: voicePreview.pendingConfirmMsgId }
+                      })
+                    )
+                  }
+                  className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto no-scrollbar pb-1">
         <button
@@ -410,103 +507,204 @@ export default function SellerStoreEditor({
             </button>
           </div>
 
-          {(store.products || []).length === 0 ? (
-            <div className="p-12 bg-white rounded-3xl border border-slate-200 text-center space-y-3">
-              <Package className="w-10 h-10 text-slate-300 mx-auto" />
-              <h4 className="font-bold text-slate-700 text-sm">{d.noProductsYet}</h4>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">{d.noProductsSub}</p>
-              <button
-                type="button"
-                onClick={handleOpenAddProduct}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
-              >
-                {d.uploadFirstProduct}
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {(store.products || []).map((product) => (
-                <div
-                  key={product.id}
-                  className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden flex items-center justify-center">
-                      {product.imageUrl ? (
-                        <img
-                          src={product.imageUrl}
-                          alt={product.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center gap-1 text-slate-400">
-                          <Package className="w-8 h-8" />
-                          <span className="text-[11px] font-medium">{d.noPhoto}</span>
-                        </div>
-                      )}
-                      {product.unit && (
-                        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-black/65 text-white">
-                          {product.unit}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStock(product.id)}
-                        className={`absolute top-2 right-2 px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-sm transition-all cursor-pointer ${
-                          product.inStock ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
-                        }`}
-                      >
-                        {product.inStock ? d.inStock : d.soldOut}
-                      </button>
-                    </div>
+          {(() => {
+            const storeScopedActions = voicePreview?.active
+              ? voicePreview.stagedActions.filter((a) => 'storeSlug' in a && a.storeSlug === store.slug)
+              : [];
+            const stagedAdds = storeScopedActions.filter(
+              (a): a is Extract<typeof a, { type: 'add_product' }> => a.type === 'add_product'
+            );
+            const hasAnyCards = (store.products || []).length > 0 || stagedAdds.length > 0;
 
-                    <div className="p-4 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="font-extrabold text-slate-900 text-sm leading-snug">{product.name}</h4>
-                        <span className="font-black text-emerald-800 text-sm shrink-0">
-                          <bdi>{formatPrice(product.price, store)}</bdi>
+            if (!hasAnyCards) {
+              return (
+                <div className="p-12 bg-white rounded-3xl border border-slate-200 text-center space-y-3">
+                  <Package className="w-10 h-10 text-slate-300 mx-auto" />
+                  <h4 className="font-bold text-slate-700 text-sm">{d.noProductsYet}</h4>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">{d.noProductsSub}</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddProduct}
+                    className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    {d.uploadFirstProduct}
+                  </button>
+                </div>
+              );
+            }
+
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {stagedAdds.map((addAct, idx) => (
+                  <div
+                    key={`staged-add-${idx}`}
+                    className="rounded-2xl border-2 border-dashed border-emerald-500 bg-emerald-50/40 overflow-hidden shadow-md ring-4 ring-emerald-400/20 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="relative aspect-[16/10] bg-emerald-100/60 overflow-hidden flex items-center justify-center">
+                        {addAct.product.imageUrl ? (
+                          <img
+                            src={addAct.product.imageUrl}
+                            alt={addAct.product.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex flex-col items-center gap-1 text-emerald-700">
+                            <Sparkles className="w-7 h-7" />
+                            <span className="text-[11px] font-bold">New Item Preview</span>
+                          </div>
+                        )}
+                        <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-600 text-white shadow">
+                          New · Pending Confirm
                         </span>
                       </div>
-                      {product.description && (
-                        <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
-                          {product.description}
+                      <div className="p-4 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-extrabold text-slate-900 text-sm">{addAct.product.name}</h4>
+                          <span className="font-black text-emerald-800 text-sm shrink-0">
+                            <bdi>{formatPrice(addAct.product.price, store)}</bdi>
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-emerald-800 font-semibold">
+                          Say &ldquo;Yes&rdquo; or tap Confirm to add to your catalog
                         </p>
-                      )}
+                      </div>
                     </div>
                   </div>
+                ))}
 
-                  <div className="p-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleStock(product.id)}
-                      className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                {(store.products || []).map((product) => {
+                  const stagedUpdate = storeScopedActions.find(
+                    (a): a is Extract<typeof a, { type: 'update_product' }> =>
+                      a.type === 'update_product' && a.productId === product.id
+                  );
+                  const stagedDelete = storeScopedActions.find(
+                    (a) => a.type === 'delete_product' && a.productId === product.id
+                  );
+                  const isHighlighted =
+                    Boolean(stagedUpdate || stagedDelete) ||
+                    voicePreview?.highlightProductId === product.id;
+
+                  const previewName = stagedUpdate?.patch.name || product.name;
+                  const previewPrice =
+                    stagedUpdate?.patch.price !== undefined ? stagedUpdate.patch.price : product.price;
+                  const previewImageUrl = stagedUpdate?.patch.imageUrl || product.imageUrl;
+                  const previewInStock =
+                    stagedUpdate?.patch.inStock !== undefined
+                      ? stagedUpdate.patch.inStock
+                      : product.inStock;
+
+                  return (
+                    <div
+                      id={`product-card-${product.id}`}
+                      key={product.id}
+                      className={`rounded-2xl border overflow-hidden transition-all flex flex-col justify-between ${
+                        stagedDelete
+                          ? 'bg-rose-50/40 border-2 border-rose-500 ring-4 ring-rose-400/20 shadow-lg'
+                          : isHighlighted
+                          ? 'bg-amber-50/40 border-2 border-amber-400 ring-4 ring-amber-400/25 shadow-lg'
+                          : 'bg-white border-slate-200 shadow-xs hover:shadow-md'
+                      }`}
                     >
-                      {product.inStock ? d.markSoldOut : d.markAvailable}
-                    </button>
+                      <div>
+                        <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden flex items-center justify-center">
+                          {previewImageUrl ? (
+                            <img
+                              src={previewImageUrl}
+                              alt={previewName}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-1 text-slate-400">
+                              <Package className="w-8 h-8" />
+                              <span className="text-[11px] font-medium">{d.noPhoto}</span>
+                            </div>
+                          )}
+                          {isHighlighted && (
+                            <span
+                              className={`absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shadow ${
+                                stagedDelete
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-amber-400 text-slate-950'
+                              }`}
+                            >
+                              {stagedDelete ? 'Remove · Pending' : 'AI Preview'}
+                            </span>
+                          )}
+                          {product.unit && (
+                            <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-black/65 text-white">
+                              {stagedUpdate?.patch.unit || product.unit}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStock(product.id)}
+                            className={`absolute top-2 right-2 px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-sm transition-all cursor-pointer ${
+                              previewInStock ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                            }`}
+                          >
+                            {previewInStock ? d.inStock : d.soldOut}
+                          </button>
+                        </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditProduct(product)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-emerald-800 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                        <span>{d.edit}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteProduct(product.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>{d.delete}</span>
-                      </button>
+                        <div className="p-4 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="font-extrabold text-slate-900 text-sm leading-snug">
+                                {previewName}
+                              </h4>
+                              {stagedUpdate?.patch.name && stagedUpdate.patch.name !== product.name && (
+                                <div className="text-[11px] text-slate-400 line-through truncate">
+                                  {product.name}
+                                </div>
+                              )}
+                            </div>
+                            <span className="font-black text-emerald-800 text-sm shrink-0">
+                              <bdi>{formatPrice(previewPrice, store)}</bdi>
+                            </span>
+                          </div>
+                          {(stagedUpdate?.patch.description || product.description) && (
+                            <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                              {stagedUpdate?.patch.description || product.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="p-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStock(product.id)}
+                          className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          {product.inStock ? d.markSoldOut : d.markAvailable}
+                        </button>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditProduct(product)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-emerald-800 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                            <span>{d.edit}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteProduct(product.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{d.delete}</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -761,6 +959,11 @@ export default function SellerStoreEditor({
             {(Object.keys(TEMPLATES) as TemplateId[]).map((tId) => {
               const tmpl = TEMPLATES[tId];
               const isSelected = store.templateId === tId;
+              const isPreviewTheme =
+                voicePreview?.active &&
+                voicePreview.stagedActions.some(
+                  (a) => a.type === 'update_store' && a.storeSlug === store.slug && a.patch.templateId === tId
+                );
 
               return (
                 <button
@@ -768,7 +971,9 @@ export default function SellerStoreEditor({
                   key={tId}
                   onClick={() => handleTemplateChange(tId)}
                   className={`rounded-2xl border-2 p-5 transition-all text-start bg-white flex flex-col justify-between space-y-4 cursor-pointer ${
-                    isSelected
+                    isPreviewTheme
+                      ? 'border-amber-400 ring-4 ring-amber-400/25 shadow-lg bg-amber-50/30'
+                      : isSelected
                       ? 'border-emerald-600 ring-2 ring-emerald-500/20 shadow-md'
                       : 'border-slate-200 hover:border-emerald-400 hover:shadow-xs'
                   }`}
