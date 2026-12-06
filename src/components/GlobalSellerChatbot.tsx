@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { isPlatformAdmin } from '@/lib/auth';
 import { GoogleUser, Store } from '@/types';
@@ -26,7 +26,8 @@ import {
   KeyRound,
   ChevronDown,
   Mic,
-  Square,
+  MicOff,
+  Sparkles,
   Volume2,
   VolumeX
 } from 'lucide-react';
@@ -37,6 +38,7 @@ interface BrowserSpeechRecognition {
   lang: string;
   onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
   onerror: (() => void) | null;
+  onend: (() => void) | null;
   start: () => void;
   stop: () => void;
 }
@@ -92,6 +94,15 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+const VAD_SPEECH_RMS = 0.022;
+const VAD_SILENCE_MS = 1150;
+const VAD_IDLE_RESET_MS = 12000;
+const VAD_MAX_TURN_MS = 16000;
+
+/**
+ * Hands-free, always-on Voice Store Assistant ("Asha") with Web Audio VAD auto-send.
+ * Non-technical customers tap the single Mic once and speak naturally across pages with zero extra Send tap.
+ */
 export default function GlobalSellerChatbot() {
   const pathname = usePathname();
   const router = useRouter();
@@ -103,18 +114,35 @@ export default function GlobalSellerChatbot() {
   const [thinking, setThinking] = useState(false);
   const [busyActionMsgId, setBusyActionMsgId] = useState<string | null>(null);
   const [busyPhotoMsgId, setBusyPhotoMsgId] = useState<string | null>(null);
-
   const [draftState, setDraftState] = useState<CreateDraftState>({ products: [] });
 
-  // Voice recording + playback state
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordSeconds, setRecordSeconds] = useState(0);
+  // Single Always-On Mic + Real-Time VAD State
+  const [isMicOn, setIsMicOn] = useState(false);
+  const [hearingSpeech, setHearingSpeech] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [voiceReplyEnabled, setVoiceReplyEnabled] = useState(true);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
+
+  const isMicOnRef = useRef(false);
+  const turnLockedRef = useRef(false);
+  const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
   const speechRecRef = useRef<BrowserSpeechRecognition | null>(null);
   const liveTranscriptRef = useRef('');
+  const hasSpokenRef = useRef(false);
+  const lastSpeechTsRef = useRef(0);
+  const turnStartTsRef = useRef(0);
+  const discardSegmentRef = useRef(false);
+  const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const beginListeningTurnRef = useRef<() => void>(() => {});
+  const sendMessageRef = useRef<
+    (text: string, opts?: { audioBase64?: string; audioMimeType?: string }) => Promise<void>
+  >(async () => {});
 
   // In-app automatic camera capture state
   const [cameraModal, setCameraModal] = useState<{
@@ -141,7 +169,7 @@ export default function GlobalSellerChatbot() {
       id: 'welcome',
       role: 'assistant',
       mode: 'built-in',
-      text: 'Hi! I’m Asha, your Voice Store Assistant. Tap the mic and just speak — I can show your stores, open pages for you, add products like Unnakaya, turn on your camera, or generate photos automatically.'
+      text: 'Hi! I’m Asha. Your mic stays ready — just speak naturally (English, Malayalam, Hindi, Arabic) and pause for a second. I’ll open pages, add items like Unnakaya, turn on your camera, or build your store automatically.'
     }
   ]);
 
@@ -210,16 +238,282 @@ export default function GlobalSellerChatbot() {
 
   useEffect(() => {
     feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [messages.length, thinking, isOpen, isRecording]);
+  }, [messages.length, thinking, isOpen, hearingSpeech]);
+
+  const stopSpeechRecognition = useCallback(() => {
+    try {
+      speechRecRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    speechRecRef.current = null;
+  }, []);
+
+  const stopActiveRecorder = useCallback((discard: boolean) => {
+    discardSegmentRef.current = discard;
+    const rec = recorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    recorderRef.current = null;
+  }, []);
+
+  const shutdownAlwaysOnMic = useCallback(() => {
+    isMicOnRef.current = false;
+    setIsMicOn(false);
+    setHearingSpeech(false);
+    setAudioLevel(0);
+    setLiveTranscript('');
+    liveTranscriptRef.current = '';
+    hasSpokenRef.current = false;
+
+    if (vadIntervalRef.current) {
+      clearInterval(vadIntervalRef.current);
+      vadIntervalRef.current = null;
+    }
+    stopSpeechRecognition();
+    stopActiveRecorder(true);
+
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    analyserRef.current = null;
+  }, [stopActiveRecorder, stopSpeechRecognition]);
 
   useEffect(() => {
-    if (!isRecording) {
-      setRecordSeconds(0);
+    return () => {
+      shutdownAlwaysOnMic();
+      if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [shutdownAlwaysOnMic]);
+
+  const beginListeningTurn = useCallback(() => {
+    if (!isMicOnRef.current || turnLockedRef.current || !streamRef.current) return;
+    if (recorderRef.current && recorderRef.current.state === 'recording') return;
+
+    hasSpokenRef.current = false;
+    lastSpeechTsRef.current = Date.now();
+    turnStartTsRef.current = Date.now();
+    discardSegmentRef.current = false;
+    liveTranscriptRef.current = '';
+    setLiveTranscript('');
+    setHearingSpeech(false);
+
+    // Parallel SpeechRecognition hint if browser supports it
+    const SpeechRecCtor =
+      typeof window !== 'undefined'
+        ? ((window as unknown as Record<string, unknown>).SpeechRecognition ||
+            (window as unknown as Record<string, unknown>).webkitSpeechRecognition)
+        : null;
+
+    if (typeof SpeechRecCtor === 'function' && !speechRecRef.current) {
+      try {
+        const rec = new (SpeechRecCtor as new () => BrowserSpeechRecognition)();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = 'en-IN';
+        rec.onresult = (ev) => {
+          if (turnLockedRef.current) return;
+          let combined = '';
+          for (let i = 0; i < ev.results.length; i++) {
+            const tr = ev.results[i]?.[0]?.transcript;
+            if (tr) combined += (combined ? ' ' : '') + tr;
+          }
+          const clean = combined.trim();
+          if (clean && clean !== liveTranscriptRef.current) {
+            liveTranscriptRef.current = clean;
+            setLiveTranscript(clean);
+            hasSpokenRef.current = true;
+            lastSpeechTsRef.current = Date.now();
+            setHearingSpeech(true);
+          }
+        };
+        rec.onerror = () => {};
+        rec.onend = () => {
+          speechRecRef.current = null;
+        };
+        rec.start();
+        speechRecRef.current = rec;
+      } catch {
+        speechRecRef.current = null;
+      }
+    }
+
+    if (typeof MediaRecorder !== 'undefined') {
+      try {
+        const stream = streamRef.current;
+        const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+
+        const recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+
+        chunksRef.current = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          const shouldDiscard = discardSegmentRef.current;
+          const mimeType = recorder.mimeType || 'audio/webm';
+          const blob = new Blob(chunksRef.current, { type: mimeType });
+          const hint = liveTranscriptRef.current;
+          chunksRef.current = [];
+          liveTranscriptRef.current = '';
+          setLiveTranscript('');
+          setHearingSpeech(false);
+
+          if (shouldDiscard) {
+            if (isMicOnRef.current && !turnLockedRef.current) {
+              setTimeout(() => beginListeningTurnRef.current(), 80);
+            }
+            return;
+          }
+
+          if (blob.size < 450 && !hint) {
+            turnLockedRef.current = false;
+            if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 120);
+            return;
+          }
+
+          const base64 = blob.size >= 450 ? await blobToBase64(blob) : '';
+          await sendMessageRef.current(hint, {
+            audioBase64: base64 || undefined,
+            audioMimeType: base64 ? mimeType : undefined
+          });
+        };
+
+        recorderRef.current = recorder;
+        recorder.start(250);
+      } catch {
+        // Fallback smoothly if MediaRecorder fails
+      }
+    }
+  }, []);
+
+  beginListeningTurnRef.current = beginListeningTurn;
+
+  const enableAlwaysOnMic = useCallback(async () => {
+    if (isMicOnRef.current) return;
+    setErrorMsg('');
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setErrorMsg('Microphone recording is not supported in this browser. You can type below.');
       return;
     }
-    const id = setInterval(() => setRecordSeconds((s) => s + 1), 1000);
-    return () => clearInterval(id);
-  }, [isRecording]);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+
+      streamRef.current = stream;
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+      audioCtxRef.current = ctx;
+      analyserRef.current = analyser;
+
+      isMicOnRef.current = true;
+      setIsMicOn(true);
+
+      const samples = new Uint8Array(analyser.fftSize);
+      vadIntervalRef.current = setInterval(() => {
+        if (!isMicOnRef.current || !analyserRef.current) return;
+        if (turnLockedRef.current) {
+          setAudioLevel(0);
+          return;
+        }
+
+        analyserRef.current.getByteTimeDomainData(samples);
+        let sumSq = 0;
+        for (let i = 0; i < samples.length; i++) {
+          const norm = (samples[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / samples.length);
+        setAudioLevel(Math.min(1, rms * 9));
+
+        const now = Date.now();
+        if (rms > VAD_SPEECH_RMS) {
+          if (!hasSpokenRef.current) {
+            turnStartTsRef.current = now;
+          }
+          hasSpokenRef.current = true;
+          lastSpeechTsRef.current = now;
+          setHearingSpeech(true);
+        }
+
+        // Auto-send immediately after brief silence (~1.15s) with ZERO extra tap!
+        if (
+          hasSpokenRef.current &&
+          (now - lastSpeechTsRef.current >= VAD_SILENCE_MS || now - turnStartTsRef.current >= VAD_MAX_TURN_MS)
+        ) {
+          turnLockedRef.current = true;
+          setAudioLevel(0);
+          stopSpeechRecognition();
+          if (recorderRef.current && recorderRef.current.state === 'recording') {
+            stopActiveRecorder(false);
+          } else {
+            const hint = liveTranscriptRef.current;
+            liveTranscriptRef.current = '';
+            setLiveTranscript('');
+            setHearingSpeech(false);
+            if (hint) {
+              void sendMessageRef.current(hint);
+            } else {
+              turnLockedRef.current = false;
+              beginListeningTurnRef.current();
+            }
+          }
+          return;
+        }
+
+        // Quietly roll idle silence segment every 12s to avoid stale buffers
+        if (!hasSpokenRef.current && now - turnStartTsRef.current >= VAD_IDLE_RESET_MS) {
+          stopActiveRecorder(true);
+        }
+      }, 80);
+
+      beginListeningTurnRef.current();
+    } catch {
+      shutdownAlwaysOnMic();
+      setErrorMsg('Please allow microphone permission so Asha can hear your voice.');
+    }
+  }, [shutdownAlwaysOnMic, stopActiveRecorder, stopSpeechRecognition]);
+
+  const toggleAlwaysOnMic = useCallback(() => {
+    if (isMicOnRef.current) {
+      shutdownAlwaysOnMic();
+    } else {
+      void enableAlwaysOnMic();
+    }
+  }, [enableAlwaysOnMic, shutdownAlwaysOnMic]);
 
   // Keep buyers on public storefronts and admins on /admin distraction-free
   if (pathname?.startsWith('/admin')) return null;
@@ -233,19 +527,49 @@ export default function GlobalSellerChatbot() {
     window.dispatchEvent(new CustomEvent('kadalink-stores-changed'));
   };
 
+  const finishSpeakingTurn = () => {
+    if (speakTimerRef.current) {
+      clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+    setIsSpeaking(false);
+    turnLockedRef.current = false;
+    if (isMicOnRef.current) {
+      setTimeout(() => beginListeningTurnRef.current(), 220);
+    }
+  };
+
   const speakReply = (text: string) => {
-    if (!voiceReplyEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (!voiceReplyEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      finishSpeakingTurn();
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       const cleaned = text.replace(/https?:\/\/[^\s]+/g, 'your store link').replace(/[*_`]/g, '').trim();
-      if (!cleaned) return;
+      if (!cleaned) {
+        finishSpeakingTurn();
+        return;
+      }
+      turnLockedRef.current = true;
+      setIsSpeaking(true);
+      stopSpeechRecognition();
+      stopActiveRecorder(true);
+
       const utter = new SpeechSynthesisUtterance(cleaned);
       utter.lang = detectSpeechLocale(cleaned);
-      utter.rate = 0.98;
+      utter.rate = 0.99;
       utter.pitch = 1.02;
+      utter.onend = () => finishSpeakingTurn();
+      utter.onerror = () => finishSpeakingTurn();
+
+      // Safety timer in case mobile WebView skips utterance.onend
+      const estMs = Math.min(14000, Math.max(2500, cleaned.split(/\s+/).length * 420 + 1800));
+      speakTimerRef.current = setTimeout(() => finishSpeakingTurn(), estMs);
+
       window.speechSynthesis.speak(utter);
     } catch {
-      // Ignore TTS errors cleanly
+      finishSpeakingTurn();
     }
   };
 
@@ -359,7 +683,7 @@ export default function GlobalSellerChatbot() {
       window.dispatchEvent(
         new CustomEvent('kadalink-voice-command', { detail: { type: 'set_product_photo', imageUrl } })
       );
-      const followText = `${sourceLabel} attached to "${photoPrompt.productName}". Tap Save below — or tell me what to update next!`;
+      const followText = `${sourceLabel} attached to "${photoPrompt.productName}". Tell me what you'd like to do next!`;
       speakReply(followText);
       setMessages((prev) => [
         ...prev.map((m) =>
@@ -653,8 +977,12 @@ export default function GlobalSellerChatbot() {
     }
   ) => {
     const trimmed = text.trim();
-    if (!trimmed && !options?.audioBase64) return;
+    if (!trimmed && !options?.audioBase64) {
+      turnLockedRef.current = false;
+      return;
+    }
 
+    turnLockedRef.current = true;
     setThinking(true);
     setErrorMsg('');
 
@@ -669,11 +997,12 @@ export default function GlobalSellerChatbot() {
       {
         id: userMsgId,
         role: 'user',
-        text: trimmed || '🎙️ Voice message'
+        text: trimmed || '🎙️ Listening…'
       }
     ]);
     if (!options?.audioBase64) setInput('');
 
+    let spokeOut = false;
     try {
       const res = await fetch('/api/ai/assistant', {
         method: 'POST',
@@ -721,10 +1050,11 @@ export default function GlobalSellerChatbot() {
         }
       ]);
 
+      spokeOut = true;
       speakReply(data.spokenReply || data.reply);
       executeUiDirectives(assistantMsgId, data.uiDirectives, nextActions, nextDraft);
 
-      // Auto-apply non-destructive edits & store launches without forcing non-technical users to hunt for buttons
+      // Auto-apply non-destructive edits & store launches cleanly with zero extra clicks
       const hasAutoSaveEdits = nextActions.some(
         (a) => a.type !== 'delete_store' && a.type !== 'create_store'
       );
@@ -734,8 +1064,9 @@ export default function GlobalSellerChatbot() {
           nextActions.filter((a) => a.type !== 'delete_store' && a.type !== 'create_store')
         );
       } else {
-        const alreadyLaunching = Array.isArray(data.uiDirectives)
-          && data.uiDirectives.some((d: VoiceUiDirective) => d.type === 'launch_draft_store');
+        const alreadyLaunching =
+          Array.isArray(data.uiDirectives) &&
+          data.uiDirectives.some((d: VoiceUiDirective) => d.type === 'launch_draft_store');
         const createAction = nextActions.find((a) => a.type === 'create_store');
         if (!alreadyLaunching && createAction && createAction.type === 'create_store') {
           await handleConfirmCreateStore(assistantMsgId, createAction.storeDraft);
@@ -745,133 +1076,94 @@ export default function GlobalSellerChatbot() {
       setErrorMsg('Network error reaching assistant.');
     } finally {
       setThinking(false);
+      if (!spokeOut) {
+        turnLockedRef.current = false;
+        if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 250);
+      }
     }
   };
 
-  const stopVoiceRecording = () => {
-    try {
-      speechRecRef.current?.stop();
-    } catch {
-      // ignore
-    }
-    speechRecRef.current = null;
+  sendMessageRef.current = sendMessage;
 
-    const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.stop();
-    } else {
-      setIsRecording(false);
+  const handleOpenAndStartVoice = () => {
+    setIsOpen(true);
+    if (user && !isMicOnRef.current) {
+      void enableAlwaysOnMic();
     }
   };
 
-  const startVoiceRecording = async () => {
-    if (thinking) return;
-    setErrorMsg('');
-    setLiveTranscript('');
-    liveTranscriptRef.current = '';
-
-    // Start parallel browser SpeechRecognition preview when supported (used as zero-cost hint + live UI)
-    const SpeechRecCtor =
-      typeof window !== 'undefined'
-        ? ((window as unknown as Record<string, unknown>).SpeechRecognition ||
-            (window as unknown as Record<string, unknown>).webkitSpeechRecognition)
-        : null;
-
-    if (typeof SpeechRecCtor === 'function') {
-      try {
-        const rec = new (SpeechRecCtor as new () => BrowserSpeechRecognition)();
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.lang = 'en-IN';
-        rec.onresult = (ev) => {
-          let combined = '';
-          for (let i = 0; i < ev.results.length; i++) {
-            const t = ev.results[i]?.[0]?.transcript;
-            if (t) combined += (combined ? ' ' : '') + t;
-          }
-          const clean = combined.trim();
-          liveTranscriptRef.current = clean;
-          setLiveTranscript(clean);
-        };
-        rec.onerror = () => {};
-        rec.start();
-        speechRecRef.current = rec;
-      } catch {
-        speechRecRef.current = null;
-      }
-    }
-
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      if (speechRecRef.current) {
-        setIsRecording(true);
-      } else {
-        setErrorMsg('Microphone recording is not supported in this browser. Please type below.');
-      }
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-        ? 'audio/mp4'
-        : '';
-
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
-        : new MediaRecorder(stream);
-
-      audioChunksRef.current = [];
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
-      };
-
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        setIsRecording(false);
-        const mimeType = recorder.mimeType || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        const hint = liveTranscriptRef.current;
-        setLiveTranscript('');
-
-        if (blob.size < 400 && !hint) return;
-        const base64 = blob.size >= 400 ? await blobToBase64(blob) : '';
-        await sendMessage(hint, {
-          audioBase64: base64 || undefined,
-          audioMimeType: base64 ? mimeType : undefined
-        });
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start(250);
-      setIsRecording(true);
-    } catch {
-      if (speechRecRef.current) {
-        setIsRecording(true);
-      } else {
-        setErrorMsg('Microphone permission is required to speak. Allow microphone access and try again.');
-      }
-    }
+  const renderLevelBars = () => {
+    const scales = [0.45, 0.9, 1, 0.7];
+    return (
+      <span aria-hidden="true" className="inline-flex items-center gap-0.5 h-4">
+        {scales.map((factor, i) => {
+          const pct = isMicOn ? Math.max(22, Math.min(100, Math.round(25 + audioLevel * 75 * factor))) : 22;
+          return (
+            <span
+              key={i}
+              style={{ height: `${pct}%` }}
+              className={`w-1 rounded-full transition-all duration-75 ${
+                hearingSpeech ? 'bg-amber-300' : isMicOn ? 'bg-emerald-300' : 'bg-slate-400'
+              }`}
+            />
+          );
+        })}
+      </span>
+    );
   };
 
   if (!isOpen) {
     return (
       <>
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          aria-label="Open Seller AI Assistant"
-          className="fixed bottom-4 start-4 z-50 inline-flex items-center gap-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white px-4 py-3 text-xs font-extrabold shadow-2xl border border-emerald-400/50 transition-all hover:scale-105 cursor-pointer"
-        >
-          <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-emerald-500 text-slate-950">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-50" />
-            <Mic className="relative w-3.5 h-3.5" />
-          </span>
-          <span>Voice Store Assistant</span>
-        </button>
+        {/* Single Floating Responsive Voice Dock */}
+        <div className="fixed bottom-3 start-3 end-3 sm:end-auto sm:bottom-4 sm:start-4 z-50 flex items-center justify-between sm:justify-start gap-2 rounded-full bg-slate-900/95 backdrop-blur-md text-white p-1.5 pe-3 shadow-2xl border border-emerald-400/40 max-w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={user ? toggleAlwaysOnMic : () => setIsOpen(true)}
+            aria-label="Open Seller AI Assistant"
+            className={`inline-flex items-center justify-center w-9 h-9 rounded-full shrink-0 transition-all cursor-pointer ${
+              isMicOn
+                ? hearingSpeech
+                  ? 'bg-rose-500 text-white ring-4 ring-rose-500/35'
+                  : 'bg-emerald-500 text-slate-950 ring-4 ring-emerald-400/30'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+            }`}
+          >
+            {isMicOn ? <Mic className="w-4 h-4 animate-pulse" /> : <Mic className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAndStartVoice}
+            className="min-w-0 flex-1 text-start px-1.5 py-1 cursor-pointer flex items-center gap-2"
+          >
+            {isMicOn && renderLevelBars()}
+            <span className="text-xs font-extrabold truncate">
+              {!user
+                ? 'Voice Store Assistant'
+                : thinking
+                ? 'Updating…'
+                : isSpeaking
+                ? 'Asha speaking…'
+                : hearingSpeech
+                ? liveTranscript || 'Hearing you…'
+                : isMicOn
+                ? 'Mic Always On · Speak'
+                : 'Voice Store Assistant'}
+            </span>
+          </button>
+
+          {user && isMicOn && (
+            <button
+              type="button"
+              onClick={shutdownAlwaysOnMic}
+              aria-label="Turn off microphone"
+              className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer shrink-0"
+            >
+              <MicOff className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
 
         <CameraCaptureModal
           isOpen={cameraModal.isOpen}
@@ -891,13 +1183,13 @@ export default function GlobalSellerChatbot() {
     <>
       <aside
         aria-label="KadaLink Voice Store Assistant"
-        className="fixed bottom-4 start-4 z-50 w-[min(94vw,410px)] rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[84vh]"
+        className="fixed inset-x-2 bottom-2 sm:inset-x-auto sm:bottom-4 sm:start-4 z-50 sm:w-[400px] rounded-3xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col max-h-[82dvh]"
       >
         {/* Header */}
         <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">
-              <Mic className="w-4 h-4" />
+              <Sparkles className="w-4 h-4" />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-xs font-black truncate">
@@ -920,7 +1212,7 @@ export default function GlobalSellerChatbot() {
                 {user
                   ? activeStoreSlug
                     ? `Active store: /${activeStoreSlug}`
-                    : 'Speak naturally — I open pages & set up for you'
+                    : 'Hands-free voice — no send tap needed'
                   : 'Sign in once to start by voice'}
               </p>
             </div>
@@ -933,6 +1225,7 @@ export default function GlobalSellerChatbot() {
                 setVoiceReplyEnabled((v) => {
                   if (v && typeof window !== 'undefined' && 'speechSynthesis' in window) {
                     window.speechSynthesis.cancel();
+                    finishSpeakingTurn();
                   }
                   return !v;
                 });
@@ -1005,7 +1298,7 @@ export default function GlobalSellerChatbot() {
             <div className="space-y-1.5">
               <h3 className="text-sm font-black text-slate-900">Build Your Store Just by Speaking</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Sign in with Google once — then speak in English, Malayalam, Hindi or Arabic and Asha will open screens, turn on your camera, and create your store for you.
+                Sign in with Google once — then keep your mic on and speak naturally. Asha will open screens, turn on your camera, and build everything automatically.
               </p>
             </div>
             <a
@@ -1203,7 +1496,7 @@ export default function GlobalSellerChatbot() {
                         ) : (
                           <>
                             <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
-                              Proposed Changes ({msg.actions.length})
+                              Updated ({msg.actions.length})
                             </div>
                             <ul className="space-y-1 text-[11px] font-semibold text-slate-800">
                               {msg.actions.map((act, i) => (
@@ -1239,7 +1532,7 @@ export default function GlobalSellerChatbot() {
 
               {thinking && (
                 <div className="text-xs text-emerald-700 font-semibold italic">
-                  Asha is listening & updating your store…
+                  Asha is updating your store…
                 </div>
               )}
               {errorMsg && (
@@ -1250,36 +1543,51 @@ export default function GlobalSellerChatbot() {
               <div ref={feedEndRef} />
             </div>
 
-            {/* Voice-First Dock + Clean Text Input */}
+            {/* Single Always-On Mic Dock (Responsive + Auto-Send on Silence) */}
             <div className="px-3.5 pt-2.5 pb-3 bg-slate-50 border-t border-slate-200 space-y-2 shrink-0">
-              {isRecording && liveTranscript && (
-                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-1.5 text-[11px] font-semibold text-rose-900 italic truncate">
+              {isMicOn && liveTranscript && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-semibold text-emerald-950 italic truncate">
                   &ldquo;{liveTranscript}&rdquo;
                 </div>
               )}
 
-              {/* Big Senior-Friendly Voice Button */}
               <button
                 type="button"
-                disabled={thinking}
-                onClick={() => (isRecording ? stopVoiceRecording() : void startVoiceRecording())}
-                className={`w-full min-h-12 rounded-2xl px-4 py-2.5 text-xs font-black flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer disabled:opacity-60 ${
-                  isRecording
-                    ? 'bg-rose-600 hover:bg-rose-700 text-white ring-4 ring-rose-500/25'
+                onClick={toggleAlwaysOnMic}
+                className={`w-full min-h-12 rounded-2xl px-4 py-2.5 text-xs font-black flex items-center justify-between gap-2 shadow-md transition-all cursor-pointer ${
+                  isMicOn
+                    ? hearingSpeech
+                      ? 'bg-emerald-600 text-white ring-4 ring-emerald-500/30'
+                      : 'bg-slate-900 text-white ring-2 ring-emerald-500/40'
                     : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                 }`}
               >
-                {isRecording ? (
-                  <>
-                    <Square className="w-4 h-4 fill-white animate-pulse" />
-                    <span>Listening ({recordSeconds}s) — Tap to Send</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="w-4 h-4" />
-                    <span>Tap & Speak (e.g. &ldquo;Add Unnakaya to store 1&rdquo;)</span>
-                  </>
-                )}
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                      isMicOn ? 'bg-emerald-500 text-slate-950' : 'bg-white/20 text-white'
+                    }`}
+                  >
+                    {isMicOn ? <Mic className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </span>
+                  <span className="truncate">
+                    {!isMicOn
+                      ? 'Tap Once: Turn On Always-Listening Mic'
+                      : thinking
+                      ? 'Thinking & opening page…'
+                      : isSpeaking
+                      ? 'Asha speaking…'
+                      : hearingSpeech
+                      ? 'Hearing you… pause 1s when done'
+                      : 'Mic Always On · Speak naturally'}
+                  </span>
+                </span>
+                <span className="shrink-0 flex items-center gap-2">
+                  {isMicOn && renderLevelBars()}
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/15">
+                    {isMicOn ? 'Mute' : 'Start'}
+                  </span>
+                </span>
               </button>
 
               <form
@@ -1293,17 +1601,19 @@ export default function GlobalSellerChatbot() {
                   type="text"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Or type here…"
+                  placeholder="Or type a message…"
                   className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600 placeholder:text-slate-400"
                 />
-                <button
-                  type="submit"
-                  disabled={thinking || !input.trim()}
-                  aria-label="Send message"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white cursor-pointer shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                </button>
+                {input.trim() && (
+                  <button
+                    type="submit"
+                    disabled={thinking}
+                    aria-label="Send message"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 hover:bg-slate-800 text-white cursor-pointer shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </form>
             </div>
           </>

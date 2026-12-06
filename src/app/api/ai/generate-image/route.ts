@@ -31,38 +31,44 @@ async function persistImageBuffer(
   return `data:${mimeType};base64,${Buffer.from(buffer).toString('base64')}`;
 }
 
+let geminiImageCooldownUntil = 0;
+
 async function tryGeminiNativeImage(apiKey: string, prompt: string): Promise<{ buffer: ArrayBuffer; mimeType: string; model: string } | null> {
-  const imageModels = ['gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation'];
-  for (const model of imageModels) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseModalities: ['IMAGE', 'TEXT']
-            }
-          })
-        }
-      );
-      if (!res.ok) continue;
-      const data = await res.json();
-      const parts = data?.candidates?.[0]?.content?.parts as Array<{ inlineData?: { mimeType?: string; data?: string } }> | undefined;
-      const imgPart = parts?.find((p) => p?.inlineData?.data);
-      if (imgPart?.inlineData?.data) {
-        const buf = Buffer.from(imgPart.inlineData.data, 'base64');
-        return {
-          buffer: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
-          mimeType: imgPart.inlineData.mimeType || 'image/png',
-          model
-        };
+  if (Date.now() < geminiImageCooldownUntil) return null;
+  const model = 'gemini-2.5-flash-image';
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseModalities: ['IMAGE', 'TEXT']
+          }
+        })
       }
-    } catch {
-      // Try next image provider seamlessly
+    );
+    if (!res.ok) {
+      if (res.status === 429 || res.status === 404 || res.status === 403) {
+        geminiImageCooldownUntil = Date.now() + 10 * 60 * 1000;
+      }
+      return null;
     }
+    const data = await res.json();
+    const parts = data?.candidates?.[0]?.content?.parts as Array<{ inlineData?: { mimeType?: string; data?: string } }> | undefined;
+    const imgPart = parts?.find((p) => p?.inlineData?.data);
+    if (imgPart?.inlineData?.data) {
+      const buf = Buffer.from(imgPart.inlineData.data, 'base64');
+      return {
+        buffer: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+        mimeType: imgPart.inlineData.mimeType || 'image/png',
+        model
+      };
+    }
+  } catch {
+    // Fall back seamlessly
   }
   return null;
 }
