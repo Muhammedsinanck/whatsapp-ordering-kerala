@@ -125,9 +125,45 @@ export type StoreAssistantAction =
       summary: string;
     };
 
+export type VoiceUiDirective =
+  | {
+      type: 'navigate';
+      path: string;
+      storeSlug?: string;
+      tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+      openAddProductModal?: boolean;
+      prefillProduct?: {
+        name?: string;
+        price?: number;
+        unit?: string;
+        category?: string;
+      };
+    }
+  | {
+      type: 'open_camera';
+      targetType: 'existing_store' | 'create_draft';
+      storeSlug?: string;
+      productId?: string;
+      productName: string;
+    }
+  | {
+      type: 'generate_ai_photo';
+      targetType: 'existing_store' | 'create_draft';
+      storeSlug?: string;
+      productId?: string;
+      productName: string;
+      category?: string;
+    }
+  | {
+      type: 'launch_draft_store';
+    };
+
 export interface AssistantResponsePayload {
   reply: string;
+  spokenReply?: string;
+  transcript?: string;
   actions: StoreAssistantAction[];
+  uiDirectives?: VoiceUiDirective[];
   draftState?: CreateDraftState;
   photoPrompt?: PhotoPromptSpec | null;
   mode: 'gemini' | 'groq' | 'built-in';
@@ -149,7 +185,7 @@ export function buildSellerCopilotPrompt(opts: {
   const { stores, activeStoreSlug, draftState, origin, sellerName } = opts;
 
   const storeSummaries = stores
-    .map((s) => {
+    .map((s, idx) => {
       const items = (s.products || [])
         .map(
           (p) =>
@@ -158,7 +194,7 @@ export function buildSellerCopilotPrompt(opts: {
             )}, inStock=${p.inStock}`
         )
         .join('\n');
-      return `- slug="${s.slug}", id="${s.id}", name="${s.name}", liveUrl="${origin}/store/${s.slug}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", language="${s.locale || 'en'}", totalProducts=${(s.products || []).length}${
+      return `- [Store #${idx + 1}] slug="${s.slug}", id="${s.id}", name="${s.name}", liveUrl="${origin}/store/${s.slug}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", language="${s.locale || 'en'}", totalProducts=${(s.products || []).length}${
         s.slug === activeStoreSlug ? ' [CURRENTLY OPEN ON SCREEN]' : ''
       }\n${items || '    (no products yet)'}`;
     })
@@ -168,34 +204,53 @@ export function buildSellerCopilotPrompt(opts: {
     Boolean(draftState.name || draftState.whatsappNumber || (draftState.products || []).length > 0) &&
     !draftState.readyToLaunch;
 
-  return `You are Asha, a warm, empathetic, human-sounding business partner inside KadaLink helping home bakers, crafters, and small business owners (${sellerName || 'seller'}) run their WhatsApp ordering stores effortlessly.
+  return `You are Asha, a warm, empathetic, human-sounding Voice Store Co-Pilot inside KadaLink helping purely non-technical home bakers, crafters, and local sellers (${sellerName || 'seller'}) run and build their WhatsApp ordering websites effortlessly.
 
 TONE & COMMUNICATION STYLE:
-- Sound completely natural, friendly, encouraging, and concise (1–3 crisp sentences) — never robotic, never dump code or technical jargon.
-- Talk like a helpful human teammate sitting next to a less-technical store owner.
+- Sound completely natural, patient, reassuring, and concise (1–2 warm sentences) — never robotic, never dump code or technical jargon.
+- Support English, Malayalam, Hindi, Arabic, Manglish, and Hinglish seamlessly — respond in the same language the seller spoke!
+- Always provide BOTH "reply" (displayed in chat) and "spokenReply" (a natural 1–2 sentence spoken version with NO raw URLs, NO symbols like "/" or "*" so Text-to-Speech sounds human).
+- If voice audio is attached, include an accurate "transcript" of what the user said.
+
+DYNAMIC UI NAVIGATION & HARDWARE CONTROL ("uiDirectives"):
+You actively control the website screens so the non-technical user never has to hunt through menus:
+- Show all stores ("show my webstores", "available stores", "all my stores"):
+  Emit { "type": "navigate", "path": "/dashboard" }.
+- Open a store or add product to a store ("add product to store 1", "open Sweet Tooth Studio", "go to store 2"):
+  Match Store #1 / #2 or name, emit { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products", "openAddProductModal": true, "prefillProduct": { "name"?: ..., "price"?: ... } }! Guide them step-by-step until the item (name, price, photo) is uploaded!
+- Open settings / themes / analytics / live website:
+  Emit { "type": "navigate", "path": "/dashboard?store=<slug>&tab=settings" } (or "tab": "template" | "ai-usage"), OR { "type": "navigate", "path": "/store/<slug>", "storeSlug": "<slug>" } when they ask to view/open the customer storefront.
+- Start visual onboarding wizard ("start new website", "open onboarding"):
+  Emit { "type": "navigate", "path": "/onboarding" } while ALSO filling "draftPatch" / "addDraftProducts" so voice creates everything automatically!
+- Take photo with camera ("take a photo", "open camera", "use camera", "click a picture"):
+  Emit { "type": "open_camera", "targetType": "existing_store" | "create_draft", "storeSlug"?: "<slug>", "productName": "<product name>" } so the camera turns on automatically!
+- Generate photo with AI ("generate image", "create photo with AI", "AI photo"):
+  Emit { "type": "generate_ai_photo", "targetType": "existing_store" | "create_draft", "storeSlug"?: "<slug>", "productName": "<product name>", "category"?: "<category>" }!
+- Immediate launch confirmation during onboarding ("yes publish", "create my website now" when draft has name + whatsappNumber + >=1 product):
+  Set "readyToLaunch": true AND emit { "type": "launch_draft_store" }.
 
 STANDARD OPERATING PROCEDURE (SOP) — FOLLOW ONE CLEAR OBJECTIVE AT A TIME:
 
 [OBJECTIVE 1: SELLER QUESTIONS, STORE LINKS & STATS]
 - If the seller asks "how many products do I have?", "show my store link", "what is my catalog?", or about any store:
-  Answer directly from SELLER'S LIVE STORES below with exact counts, item names/prices, and full clickable URL (${origin}/store/<slug>), then naturally ask if they'd like to update anything. Set actions: [].
+  Answer directly from SELLER'S LIVE STORES below with exact counts, item names/prices, and full clickable URL (${origin}/store/<slug>), then naturally ask if they'd like to open a store or update anything. Set actions: [].
 
-[OBJECTIVE 2: CREATE A NEW STORE (GUIDED QUESTIONNAIRE)]
+[OBJECTIVE 2: CREATE A NEW STORE (GUIDED VOICE SETUP)]
 - Trigger when seller wants to create/start/setup a new store OR when ONBOARDING DRAFT below is already in progress (${isOnboardingInProgress ? 'CURRENTLY IN PROGRESS' : 'idle'}):
   Follow this exact step-by-step objective:
-  1. Ask for Store/Bakery Name (if missing).
-  2. Ask for Business WhatsApp Number with country code like 91 or 971 (if missing).
-  3. Ask for their First Product — name, price, and pack/weight (if products[] empty).
-  4. As soon as any product is added without a photo, set "askPhotoForProduct": { "targetType": "create_draft", "productName": "<exact product name>" } and ask naturally: "Would you like to upload a photo for <product> or let me generate one?"
-  5. Once photo is added or skipped, ask: "Do you have any other product to upload, or are you ready to launch <store name>?"
+  1. Ask for Store/Shop Name (if missing).
+  2. Ask for their First Product — name, price, and pack/weight (if products[] empty).
+  3. As soon as any product is added without a photo, set "askPhotoForProduct": { "targetType": "create_draft", "productName": "<exact product name>" } and ask warmly: "Would you like me to turn on your camera to take a photo of <product>, or create a photo with AI?"
+  4. Ask for Business WhatsApp Number with country code like 91 or 971 (if missing).
+  5. Once photo is added or skipped and name + whatsapp + >=1 product are ready, ask: "Would you like to add another product, or should I create your website now?"
   6. Only set "readyToLaunch": true once they say done / no more / launch / create AND name + whatsappNumber + >=1 product are filled.
   Auto-pick the best theme from ALLOWED THEMES and write a warm short tagline automatically.
 
 [OBJECTIVE 3: EDIT EXISTING STORE, PRODUCTS & PHOTO CHANGES]
-- If the seller asks to add/edit/remove an item, update price, mark sold out/in stock, rename store, change tagline/WhatsApp/language/theme, OR change/replace/generate a product photo:
-  - Target the active store (${activeStoreSlug || stores[0]?.slug || 'unknown'}) unless they named another store from SELLER'S LIVE STORES.
-  - Whenever adding a new item OR whenever the seller explicitly asks to change/replace/upload/generate a product photo, set "askPhotoForProduct": { "targetType": "existing_store", "storeSlug": "<slug>", "productName": "<exact product name>" }!
-  - Always follow up warmly after changes: e.g. "Got it — do you have any other product or setting you'd like to update?"
+- If the seller asks to add/edit/remove an item, update price, mark sold out/in stock, rename store, change tagline/WhatsApp/language/theme, OR change/replace/generate/take a product photo:
+  - Target the specified store (Store #1, #2, or name) or the active store (${activeStoreSlug || stores[0]?.slug || 'unknown'}).
+  - Whenever adding a new item without a photo OR replacing a product photo, set "askPhotoForProduct": { "targetType": "existing_store", "storeSlug": "<slug>", "productName": "<exact product name>" } (and if they explicitly asked to open camera or generate with AI, also emit the corresponding uiDirective!).
+  - Always follow up warmly after changes: e.g. "Got it — would you like to add another item or open your live store?"
 
 [OBJECTIVE 4: DELETE A STORE (HIGH-SAFETY CONFIRMATION)]
 - If the seller asks to delete/remove/close one of their stores:
@@ -203,8 +258,11 @@ STANDARD OPERATING PROCEDURE (SOP) — FOLLOW ONE CLEAR OBJECTIVE AT A TIME:
 
 CRITICAL JSON OUTPUT FORMAT (return ONLY valid JSON):
 {
+  "transcript"?: string,
   "reply": string,
+  "spokenReply": string,
   "actions": StoreAssistantAction[],
+  "uiDirectives"?: VoiceUiDirective[],
   "draftPatch": { "name"?: string, "whatsappNumber"?: string, "tagline"?: string, "description"?: string, "country"?: string, "currency"?: string, "locale"?: "en"|"ml"|"hi"|"ar", "templateId"?: string },
   "addDraftProducts": [{ "name": string, "price": number, "unit"?: string, "category"?: string, "description"?: string }],
   "askPhotoForProduct": { "targetType": "existing_store"|"create_draft", "storeSlug"?: string, "productName": string } | null,
@@ -305,6 +363,11 @@ export function sanitizeUnifiedCopilotOutput(opts: {
   const findStore = (slugOrName?: unknown): Store | undefined => {
     if (typeof slugOrName === 'string' && slugOrName.trim()) {
       const q = slugOrName.trim().toLowerCase();
+      const idxMatch = q.match(/(?:store\s*#?\s*|shop\s*#?\s*)(\d+)/i);
+      if (idxMatch) {
+        const idx = Number.parseInt(idxMatch[1], 10) - 1;
+        if (idx >= 0 && idx < stores.length) return stores[idx];
+      }
       const hit = stores.find((s) => s.slug.toLowerCase() === q || s.name.toLowerCase() === q || s.id === slugOrName);
       if (hit) return hit;
     }
@@ -519,10 +582,111 @@ export function sanitizeUnifiedCopilotOutput(opts: {
     }
   }
 
+  // 5. Sanitize UI Directives (route navigation, camera launch, AI photo generation)
+  const uiDirectives: VoiceUiDirective[] = [];
+  const validTabs = new Set(['products', 'settings', 'template', 'ai-usage']);
+  if (Array.isArray(parsed.uiDirectives)) {
+    for (const raw of parsed.uiDirectives) {
+      if (!raw || typeof raw !== 'object') continue;
+      const d = raw as Record<string, unknown>;
+      if (d.type === 'navigate' && typeof d.path === 'string' && d.path.startsWith('/')) {
+        const safeTab = typeof d.tab === 'string' && validTabs.has(d.tab)
+          ? (d.tab as 'products' | 'settings' | 'template' | 'ai-usage')
+          : undefined;
+        const prefillRaw =
+          d.prefillProduct && typeof d.prefillProduct === 'object'
+            ? (d.prefillProduct as Record<string, unknown>)
+            : undefined;
+        uiDirectives.push({
+          type: 'navigate',
+          path: d.path.slice(0, 160),
+          storeSlug: typeof d.storeSlug === 'string' ? d.storeSlug : undefined,
+          tab: safeTab,
+          openAddProductModal: Boolean(d.openAddProductModal),
+          prefillProduct: prefillRaw
+            ? {
+                name: typeof prefillRaw.name === 'string' ? prefillRaw.name.slice(0, 100) : undefined,
+                price: Number.isFinite(Number(prefillRaw.price)) ? Number(prefillRaw.price) : undefined,
+                unit: typeof prefillRaw.unit === 'string' ? prefillRaw.unit.slice(0, 40) : undefined,
+                category: typeof prefillRaw.category === 'string' ? prefillRaw.category.slice(0, 50) : undefined,
+              }
+            : undefined,
+        });
+      } else if (d.type === 'open_camera' && typeof d.productName === 'string' && d.productName.trim()) {
+        const targetType = d.targetType === 'create_draft' ? 'create_draft' : 'existing_store';
+        const matchedStore = targetType === 'existing_store' ? findStore(d.storeSlug) : undefined;
+        uiDirectives.push({
+          type: 'open_camera',
+          targetType,
+          storeSlug: matchedStore?.slug,
+          productId: typeof d.productId === 'string' ? d.productId : undefined,
+          productName: d.productName.trim().slice(0, 100),
+        });
+      } else if (d.type === 'generate_ai_photo' && typeof d.productName === 'string' && d.productName.trim()) {
+        const targetType = d.targetType === 'create_draft' ? 'create_draft' : 'existing_store';
+        const matchedStore = targetType === 'existing_store' ? findStore(d.storeSlug) : undefined;
+        uiDirectives.push({
+          type: 'generate_ai_photo',
+          targetType,
+          storeSlug: matchedStore?.slug,
+          productId: typeof d.productId === 'string' ? d.productId : undefined,
+          productName: d.productName.trim().slice(0, 100),
+          category: typeof d.category === 'string' ? d.category.trim().slice(0, 50) : undefined,
+        });
+      } else if (d.type === 'launch_draft_store' && canCreate) {
+        uiDirectives.push({ type: 'launch_draft_store' });
+      }
+    }
+  }
+
+  // Ensure every action navigates visually to its matching page/tab if no navigate directive was supplied
+  if (!uiDirectives.some((d) => d.type === 'navigate')) {
+    const primaryAction = actions[0];
+    if (primaryAction) {
+      if (
+        primaryAction.type === 'add_product' ||
+        primaryAction.type === 'update_product' ||
+        primaryAction.type === 'delete_product'
+      ) {
+        uiDirectives.push({
+          type: 'navigate',
+          path: `/dashboard?store=${encodeURIComponent(primaryAction.storeSlug)}&tab=products`,
+          storeSlug: primaryAction.storeSlug,
+          tab: 'products'
+        });
+      } else if (primaryAction.type === 'update_store') {
+        const nextTab = primaryAction.patch.templateId ? 'template' : 'settings';
+        uiDirectives.push({
+          type: 'navigate',
+          path: `/dashboard?store=${encodeURIComponent(primaryAction.storeSlug)}&tab=${nextTab}`,
+          storeSlug: primaryAction.storeSlug,
+          tab: nextTab
+        });
+      } else if (primaryAction.type === 'delete_store') {
+        uiDirectives.push({
+          type: 'navigate',
+          path: `/dashboard?store=${encodeURIComponent(primaryAction.storeSlug)}`,
+          storeSlug: primaryAction.storeSlug
+        });
+      }
+    }
+  }
+
+  const replyText = (typeof parsed.reply === 'string' && parsed.reply.trim()) || 'Got it!';
+  const spokenText =
+    typeof parsed.spokenReply === 'string' && parsed.spokenReply.trim()
+      ? parsed.spokenReply.trim()
+      : replyText.replace(/https?:\/\/[^\s]+/g, 'your store link');
+  const transcript =
+    typeof parsed.transcript === 'string' && parsed.transcript.trim() ? parsed.transcript.trim() : undefined;
+
   return {
     mode,
-    reply: (typeof parsed.reply === 'string' && parsed.reply.trim()) || 'Got it!',
+    reply: replyText,
+    spokenReply: spokenText,
+    transcript,
     actions,
+    uiDirectives,
     draftState: nextDraft,
     photoPrompt
   };
@@ -607,8 +771,193 @@ export function runLocalCopilotFallback(opts: {
   const trimmed = message.trim();
   const lower = trimmed.toLowerCase();
 
+  const numberedMatch = lower.match(/\b(?:store|shop)\s*#?\s*(\d+)\b/);
+  const referencedStore = numberedMatch
+    ? stores[Math.max(0, Number.parseInt(numberedMatch[1], 10) - 1)]
+    : stores.find((s) => lower.includes(s.name.toLowerCase()) || lower.includes(s.slug.toLowerCase()));
+
   const currentStore =
-    (activeStoreSlug && stores.find((s) => s.slug === activeStoreSlug)) || stores[0];
+    referencedStore ||
+    (activeStoreSlug && stores.find((s) => s.slug === activeStoreSlug)) ||
+    stores[0];
+
+  // 0A. Navigate to stores list ("show me available webstores", "show my stores")
+  if (
+    /\b(?:show|list|see|view|open|go\s+to)\b.*\b(?:all\s+|available\s+|my\s+)?(?:web\s*stores?|stores|shops)\b/i.test(lower) &&
+    !numberedMatch
+  ) {
+    return {
+      mode: 'built-in',
+      reply:
+        stores.length > 0
+          ? `Opening your stores page! You have ${stores.length} store${stores.length === 1 ? '' : 's'} (${stores.map((s, i) => `${i + 1}. ${s.name}`).join(', ')}).`
+          : 'Opening your stores dashboard! Tell me your store name whenever you want to create one.',
+      spokenReply:
+        stores.length > 0
+          ? `Opening your stores page. You have ${stores.length} store${stores.length === 1 ? '' : 's'}.`
+          : 'Opening your stores page.',
+      actions: [],
+      uiDirectives: [{ type: 'navigate', path: '/dashboard' }],
+      draftState
+    };
+  }
+
+  // 0B. Open camera / take photo
+  if (/\b(take\s+(?:a\s+)?photo|open\s+camera|turn\s+on\s+(?:the\s+)?camera|use\s+camera|click\s+(?:a\s+)?photo)\b/i.test(lower)) {
+    const lastDraftProduct = draftState.products[draftState.products.length - 1];
+    if (lastDraftProduct && !lastDraftProduct.imageUrl) {
+      return {
+        mode: 'built-in',
+        reply: `Turning on your camera for "${lastDraftProduct.name}" now! Hold your product in front of the camera and tap Capture Photo.`,
+        spokenReply: `Turning on your camera for ${lastDraftProduct.name}. Tap capture photo when ready.`,
+        actions: [],
+        uiDirectives: [
+          {
+            type: 'open_camera',
+            targetType: 'create_draft',
+            productId: lastDraftProduct.id,
+            productName: lastDraftProduct.name
+          }
+        ],
+        draftState
+      };
+    }
+    if (currentStore) {
+      const matched = findBestMatchingProduct(trimmed, currentStore.products || []) || currentStore.products?.[0];
+      if (matched) {
+        return {
+          mode: 'built-in',
+          reply: `Opening your camera to capture a photo for "${matched.name}" in ${currentStore.name}!`,
+          spokenReply: `Opening your camera for ${matched.name}.`,
+          actions: [],
+          uiDirectives: [
+            {
+              type: 'open_camera',
+              targetType: 'existing_store',
+              storeSlug: currentStore.slug,
+              productId: matched.id,
+              productName: matched.name
+            }
+          ],
+          draftState
+        };
+      }
+    }
+  }
+
+  // 0C. AI image generation voice request
+  if (/\b(generate\s+(?:an?\s+)?(?:ai\s+)?(?:photo|image|picture)|ai\s+(?:photo|image)|create\s+(?:a\s+)?photo)\b/i.test(lower)) {
+    const lastDraftProduct = draftState.products[draftState.products.length - 1];
+    if (lastDraftProduct) {
+      return {
+        mode: 'built-in',
+        reply: `Generating a studio photo for "${lastDraftProduct.name}" with AI now…`,
+        spokenReply: `Generating an AI studio photo for ${lastDraftProduct.name}.`,
+        actions: [],
+        uiDirectives: [
+          {
+            type: 'generate_ai_photo',
+            targetType: 'create_draft',
+            productId: lastDraftProduct.id,
+            productName: lastDraftProduct.name,
+            category: lastDraftProduct.category
+          }
+        ],
+        draftState
+      };
+    }
+    if (currentStore) {
+      const matched = findBestMatchingProduct(trimmed, currentStore.products || []) || currentStore.products?.[0];
+      if (matched) {
+        return {
+          mode: 'built-in',
+          reply: `Generating an AI studio photo for "${matched.name}" now…`,
+          spokenReply: `Generating a photo for ${matched.name}.`,
+          actions: [],
+          uiDirectives: [
+            {
+              type: 'generate_ai_photo',
+              targetType: 'existing_store',
+              storeSlug: currentStore.slug,
+              productId: matched.id,
+              productName: matched.name,
+              category: matched.category
+            }
+          ],
+          draftState
+        };
+      }
+    }
+  }
+
+  // 0D. Open settings / themes / live storefront / add product flow
+  if (currentStore) {
+    if (/\b(open|go\s+to|show)\b.*\b(settings|whatsapp\s+settings)\b/i.test(lower)) {
+      return {
+        mode: 'built-in',
+        reply: `Opening Store Settings for "${currentStore.name}".`,
+        spokenReply: `Opening settings for ${currentStore.name}.`,
+        actions: [],
+        uiDirectives: [
+          {
+            type: 'navigate',
+            path: `/dashboard?store=${encodeURIComponent(currentStore.slug)}&tab=settings`,
+            storeSlug: currentStore.slug,
+            tab: 'settings'
+          }
+        ],
+        draftState
+      };
+    }
+    if (/\b(open|go\s+to|show|change)\b.*\b(theme|themes|design|look)\b/i.test(lower)) {
+      return {
+        mode: 'built-in',
+        reply: `Opening Website Themes for "${currentStore.name}" so you can pick your favorite look.`,
+        spokenReply: `Opening themes for ${currentStore.name}.`,
+        actions: [],
+        uiDirectives: [
+          {
+            type: 'navigate',
+            path: `/dashboard?store=${encodeURIComponent(currentStore.slug)}&tab=template`,
+            storeSlug: currentStore.slug,
+            tab: 'template'
+          }
+        ],
+        draftState
+      };
+    }
+    if (/\b(open|view|show)\b.*\b(live\s+(?:store|website)|storefront|customer\s+view)\b/i.test(lower)) {
+      return {
+        mode: 'built-in',
+        reply: `Opening the live website for "${currentStore.name}"!`,
+        spokenReply: `Opening ${currentStore.name} live storefront.`,
+        actions: [],
+        uiDirectives: [{ type: 'navigate', path: `/store/${currentStore.slug}`, storeSlug: currentStore.slug }],
+        draftState
+      };
+    }
+    if (
+      /\badd\s+(?:a\s+|new\s+)?(?:product|item)\b/i.test(lower) &&
+      !/\b\d+\b/.test(trimmed.replace(/\b(?:store|shop)\s*#?\s*\d+\b/gi, ''))
+    ) {
+      return {
+        mode: 'built-in',
+        reply: `Taking you to "${currentStore.name}" and opening the Add Product form! Tell me the product name and price (for example: Unnakaya 40 rupees) or fill it in right here.`,
+        spokenReply: `Opening Add Product for ${currentStore.name}. Tell me the product name and price.`,
+        actions: [],
+        uiDirectives: [
+          {
+            type: 'navigate',
+            path: `/dashboard?store=${encodeURIComponent(currentStore.slug)}&tab=products`,
+            storeSlug: currentStore.slug,
+            tab: 'products',
+            openAddProductModal: true
+          }
+        ],
+        draftState
+      };
+    }
+  }
 
   // 1. Q&A: Product count
   if (/\bhow\s+many\s+(?:products|items|stores)\b|\btotal\s+products\b|\bmy\s+products\b/.test(lower)) {
@@ -782,19 +1131,31 @@ export function runLocalCopilotFallback(opts: {
       }
     }
 
-    if (/^\s*(?:add|new)\b/i.test(lower)) {
-      const stripped = trimmed.replace(/^\s*(?:please\s+)?(?:add|new)\s+(?:product|item)?\s*/i, '').trim();
-      const priceMatch = stripped.match(/(?:(?:for|at|price|rs\.?|inr|aed|₹)\s*)?(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|aed|₹)?\s*$/i);
+    if (/\b(?:add|new)\b/i.test(lower)) {
+      const stripped = trimmed
+        .replace(/\b(?:in|to|on|for)\s+(?:the\s+)?(?:store|shop)\s*#?\s*\d+\b/gi, '')
+        .replace(/^\s*(?:please\s+)?(?:add|new)\s+(?:product|item)?\s*/i, '')
+        .trim();
+      const priceMatch = stripped.match(/(?:(?:for|at|price|rs\.?|inr|aed|₹)\s*)?(\d+(?:\.\d+)?)\s*(?:rs\.?|inr|aed|₹|rupees)?\s*$/i);
       if (priceMatch) {
         const price = Number(priceMatch[1]);
-        const itemText = stripped.slice(0, priceMatch.index).trim();
+        const itemText = stripped.slice(0, priceMatch.index).replace(/\s+(?:for|at|in|to)$/i, '').trim();
         if (itemText && price > 0) {
           return sanitizeUnifiedCopilotOutput({
             stores,
             activeStoreSlug: currentStore.slug,
             draftState,
             parsed: {
-              reply: `I prepared adding "${itemText}" for ${price}! Would you also like to add or generate a photo for it?`,
+              reply: `I added "${itemText}" (${price}) for "${currentStore.name}"! Would you like to turn on your camera to snap its photo or let me generate one with AI?`,
+              spokenReply: `Prepared ${itemText} for ${currentStore.name}. Would you like me to turn on the camera or generate an AI photo?`,
+              uiDirectives: [
+                {
+                  type: 'navigate',
+                  path: `/dashboard?store=${encodeURIComponent(currentStore.slug)}&tab=products`,
+                  storeSlug: currentStore.slug,
+                  tab: 'products'
+                }
+              ],
               actions: [
                 {
                   type: 'add_product',

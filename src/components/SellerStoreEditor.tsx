@@ -122,6 +122,40 @@ export default function SellerStoreEditor({
     setActiveTab(initialTab);
   }, [store.id, initialTab]);
 
+  useEffect(() => {
+    const onVoiceCommand = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          type?: string;
+          tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+          prefill?: { name?: string; price?: number; unit?: string; category?: string };
+          imageUrl?: string;
+        }>
+      ).detail;
+      if (!detail) return;
+      if (detail.type === 'switch_tab' && detail.tab) {
+        setActiveTab(detail.tab);
+      } else if (detail.type === 'open_add_product') {
+        setActiveTab('products');
+        setEditingProduct(null);
+        setProductForm({
+          name: detail.prefill?.name || '',
+          description: '',
+          price: detail.prefill?.price || 150,
+          unit: detail.prefill?.unit || '',
+          imageUrl: '',
+          category: detail.prefill?.category || '',
+          inStock: true
+        });
+        setIsProductModalOpen(true);
+      } else if (detail.type === 'set_product_photo' && detail.imageUrl) {
+        setProductForm((prev) => ({ ...prev, imageUrl: detail.imageUrl! }));
+      }
+    };
+    window.addEventListener('kadalink-voice-command', onVoiceCommand);
+    return () => window.removeEventListener('kadalink-voice-command', onVoiceCommand);
+  }, []);
+
   const storeShareableUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/store/${store.slug}`

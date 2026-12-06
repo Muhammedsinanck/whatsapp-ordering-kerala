@@ -33,6 +33,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [requestedSlug, setRequestedSlug] = useState('');
+  const [requestedTab, setRequestedTab] = useState<'products' | 'settings' | 'template' | 'ai-usage'>('products');
 
   const [userStores, setUserStores] = useState<Store[]>([]);
   const [currentStore, setCurrentStore] = useState<Store | null>(null);
@@ -69,9 +70,14 @@ export default function DashboardPage() {
 
   useEffect(() => {
     async function load() {
-      const targetSlug =
-        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('store') || '' : '';
+      const params =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const targetSlug = params?.get('store') || '';
+      const targetTab = params?.get('tab') || '';
       if (targetSlug) setRequestedSlug(targetSlug);
+      if (targetTab === 'products' || targetTab === 'settings' || targetTab === 'template' || targetTab === 'ai-usage') {
+        setRequestedTab(targetTab);
+      }
 
       try {
         const profile = await fetch('/api/auth/session').then((response) => response.json());
@@ -81,12 +87,87 @@ export default function DashboardPage() {
           return;
         }
         await loadUserStores(profile.user.email, targetSlug, isPlatformAdmin(profile.user));
+
+        const rawPending = typeof window !== 'undefined' ? sessionStorage.getItem('kadalink_pending_voice_command') : null;
+        if (rawPending) {
+          sessionStorage.removeItem('kadalink_pending_voice_command');
+          try {
+            const pending = JSON.parse(rawPending) as {
+              storeSlug?: string;
+              tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+              openAddProductModal?: boolean;
+              prefillProduct?: { name?: string; price?: number; unit?: string; category?: string };
+            };
+            if (pending.tab) setRequestedTab(pending.tab);
+            if (pending.openAddProductModal && (!pending.storeSlug || pending.storeSlug === targetSlug)) {
+              setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent('kadalink-voice-command', {
+                    detail: { type: 'open_add_product', prefill: pending.prefillProduct }
+                  })
+                );
+              }, 120);
+            }
+          } catch {
+            // Ignore malformed session command
+          }
+        }
       } catch {
         setLoading(false);
       }
     }
     void load();
   }, []);
+
+  useEffect(() => {
+    const onVoiceCommand = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          type?: string;
+          storeSlug?: string;
+          tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+          openAddProductModal?: boolean;
+          prefillProduct?: { name?: string; price?: number; unit?: string; category?: string };
+        }>
+      ).detail;
+      if (!detail) return;
+      if (detail.type === 'clear_store') {
+        setCurrentStore(null);
+        return;
+      }
+      if (detail.type === 'open_store' && detail.storeSlug) {
+        const nextTab = detail.tab || 'products';
+        setRequestedTab(nextTab);
+        const found = userStores.find((s) => s.slug === detail.storeSlug);
+        if (found) {
+          setCurrentStore(found);
+          if (detail.openAddProductModal) {
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('kadalink-voice-command', {
+                  detail: { type: 'open_add_product', prefill: detail.prefillProduct }
+                })
+              );
+            }, 80);
+          }
+        } else if (user) {
+          void loadUserStores(user.email, detail.storeSlug, isPlatformAdmin(user)).then(() => {
+            if (detail.openAddProductModal) {
+              setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent('kadalink-voice-command', {
+                    detail: { type: 'open_add_product', prefill: detail.prefillProduct }
+                  })
+                );
+              }, 120);
+            }
+          });
+        }
+      }
+    };
+    window.addEventListener('kadalink-voice-command', onVoiceCommand);
+    return () => window.removeEventListener('kadalink-voice-command', onVoiceCommand);
+  }, [user, userStores]);
 
   useEffect(() => {
     window.dispatchEvent(
@@ -471,6 +552,7 @@ export default function DashboardPage() {
           saving={saving}
           saveSuccess={saveSuccess}
           saveError={saveError}
+          initialTab={requestedTab}
         />
       </div>
     </div>

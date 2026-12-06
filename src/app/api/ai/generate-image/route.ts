@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
-import { canAccessStoreAssistant } from '@/lib/accounts';
+import { buildEnhancedProductPhotoPrompt } from '@/lib/ai-image-prompt';
 import { recordAiUsageEvent } from '@/lib/ai-usage';
 
 async function persistImageBuffer(
@@ -10,7 +10,8 @@ async function persistImageBuffer(
   mimeType: string,
   productName: string
 ): Promise<string> {
-  const safeName = productName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
+  const safeName =
+    productName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item';
   const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
   const filename = `uploads/ai-products/${Date.now()}-${safeName}.${ext}`;
 
@@ -30,23 +31,62 @@ async function persistImageBuffer(
   return `data:${mimeType};base64,${Buffer.from(buffer).toString('base64')}`;
 }
 
+async function tryGeminiNativeImage(apiKey: string, prompt: string): Promise<{ buffer: ArrayBuffer; mimeType: string; model: string } | null> {
+  const imageModels = ['gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation'];
+  for (const model of imageModels) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseModalities: ['IMAGE', 'TEXT']
+            }
+          })
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts as Array<{ inlineData?: { mimeType?: string; data?: string } }> | undefined;
+      const imgPart = parts?.find((p) => p?.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        const buf = Buffer.from(imgPart.inlineData.data, 'base64');
+        return {
+          buffer: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+          mimeType: imgPart.inlineData.mimeType || 'image/png',
+          model
+        };
+      }
+    } catch {
+      // Try next image provider seamlessly
+    }
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
     return NextResponse.json({ error: 'Sign in required to generate product photos.' }, { status: 401 });
   }
-  if (session.role !== 'admin' || !canAccessStoreAssistant(session.email)) {
-    return NextResponse.json({ error: 'AI image generation is enabled for admin accounts only.' }, { status: 403 });
-  }
 
   const ip = getClientIp(request);
-  const burstLimit = checkRateLimit(`ai:image:10m:${session.email}:${ip}`, 10, 10 * 60 * 1000);
+  const burstLimit = checkRateLimit(`ai:image:10m:${session.email}:${ip}`, 12, 10 * 60 * 1000);
   if (!burstLimit.allowed) {
-    return rateLimitResponse(burstLimit.retryAfterSeconds, 'Image generation limit reached. Wait a few minutes or upload a photo.');
+    return rateLimitResponse(
+      burstLimit.retryAfterSeconds,
+      'Image generation limit reached. Wait a few minutes or upload a photo.'
+    );
   }
   const dailyLimit = checkRateLimit(`ai:image:24h:${session.email}`, 40, 24 * 60 * 60 * 1000);
   if (!dailyLimit.allowed) {
-    return rateLimitResponse(dailyLimit.retryAfterSeconds, 'Daily AI image limit reached. Please upload photos directly.');
+    return rateLimitResponse(
+      dailyLimit.retryAfterSeconds,
+      'Daily AI image limit reached. Please upload photos directly.'
+    );
   }
 
   const requestStartMs = Date.now();
@@ -59,24 +99,35 @@ export async function POST(request: NextRequest) {
       customPrompt?: string;
     };
 
-    const productName = typeof body.productName === 'string' ? body.productName.trim().slice(0, 120) : '';
+    const productName =
+      typeof body.productName === 'string' ? body.productName.trim().slice(0, 120) : '';
     if (!productName) {
-      return NextResponse.json({ error: 'Product name is required to generate an image.' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Product name is required to generate an image.' },
+        { status: 400 }
+      );
     }
 
-    const storeSlug = typeof body.storeSlug === 'string' ? body.storeSlug.trim().slice(0, 100) : undefined;
-    const customPrompt = typeof body.customPrompt === 'string' ? body.customPrompt.trim().slice(0, 400) : '';
-    const safeCategory = typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '';
-    const prompt =
-      customPrompt ||
-      `Clean appetizing studio product photograph of homemade ${productName}${
-        safeCategory ? ` (${safeCategory})` : ''
-      }, artisanal warm lighting, aesthetic minimal background, sharp focus, square composition`;
+    const storeSlug =
+      typeof body.storeSlug === 'string' ? body.storeSlug.trim().slice(0, 100) : undefined;
+    const customPrompt =
+      typeof body.customPrompt === 'string' ? body.customPrompt.trim().slice(0, 400) : '';
+    const safeCategory =
+      typeof body.category === 'string' ? body.category.trim().slice(0, 60) : '';
+
+    const geminiKey = process.env.GEMINI_API_KEY || '';
+    const { prompt, enhancedBy } = await buildEnhancedProductPhotoPrompt({
+      productName,
+      category: safeCategory,
+      customPrompt,
+      geminiApiKey: geminiKey
+    });
 
     const finishImageResponse = async (
       buffer: ArrayBuffer,
       mimeType: string,
-      provider: 'cloudflare-flux' | 'pollinations-flux'
+      provider: 'cloudflare-flux' | 'pollinations-flux',
+      modelName?: string
     ) => {
       const url = await persistImageBuffer(buffer, mimeType, productName);
       await recordAiUsageEvent({
@@ -84,7 +135,7 @@ export async function POST(request: NextRequest) {
         storeSlug,
         kind: 'image',
         provider,
-        model: provider === 'cloudflare-flux' ? '@cf/black-forest-labs/flux-1-schnell' : 'pollinations-flux',
+        model: modelName || (provider === 'cloudflare-flux' ? '@cf/black-forest-labs/flux-1-schnell' : 'pollinations-flux'),
         keySource: provider === 'cloudflare-flux' ? 'platform' : 'free',
         promptTokens: 0,
         completionTokens: 0,
@@ -92,22 +143,46 @@ export async function POST(request: NextRequest) {
         imageCount: 1,
         latencyMs: Date.now() - requestStartMs
       }).catch(() => {});
-      return NextResponse.json({ url, provider });
+      return NextResponse.json({ url, provider, enhancedBy });
     };
 
-    // Option 1: Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell — ~$0.00063/img, 10,000 free neurons/day)
+    // Option 1: Gemini Native Image Generation (best accuracy for complex ethnic/regional Indian foods like Unnakaya)
+    if (geminiKey) {
+      const gemImg = await tryGeminiNativeImage(geminiKey, prompt);
+      if (gemImg) {
+        const url = await persistImageBuffer(gemImg.buffer, gemImg.mimeType, productName);
+        await recordAiUsageEvent({
+          userEmail: session.email,
+          storeSlug,
+          kind: 'image',
+          provider: 'gemini',
+          model: gemImg.model,
+          keySource: 'platform',
+          promptTokens: 120,
+          completionTokens: 1290,
+          totalTokens: 1410,
+          imageCount: 1,
+          latencyMs: Date.now() - requestStartMs
+        }).catch(() => {});
+        return NextResponse.json({ url, provider: 'gemini-image', enhancedBy });
+      }
+    }
+
+    // Option 2: Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
     const cfAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
     const cfApiToken = process.env.CLOUDFLARE_API_TOKEN;
     if (cfAccountId && cfApiToken) {
       const cfRes = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(
+          cfAccountId
+        )}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
         {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${cfApiToken}`,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({ prompt, steps: 4 })
+          body: JSON.stringify({ prompt, steps: 6 })
         }
       );
 
@@ -130,10 +205,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Option 2: Pollinations Flux ($0 zero-key prototyping default)
+    // Option 3: Pollinations Flux with high-res + prompt enhancement
     const encodedPrompt = encodeURIComponent(prompt);
     const seed = Math.floor(Math.random() * 100000);
-    const pollUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=640&height=640&model=flux&seed=${seed}&nologo=true`;
+    const pollUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=800&height=800&model=flux&enhance=true&seed=${seed}&nologo=true`;
     const pollRes = await fetch(pollUrl, { cache: 'no-store' });
 
     if (!pollRes.ok) {

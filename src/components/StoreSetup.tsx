@@ -10,11 +10,14 @@ import {
   Copy,
   ExternalLink,
   ImagePlus,
+  Lock,
   MessageCircle,
+  Monitor,
   Package,
   Pencil,
   Plus,
   Rocket,
+  Smartphone,
   Sparkles,
   Trash2
 } from 'lucide-react';
@@ -98,6 +101,7 @@ export default function StoreSetup() {
   const [previewCart, setPreviewCart] = useState<CartItem[]>([]);
   const [isPreviewCartOpen, setIsPreviewCartOpen] = useState(false);
   const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [previewFrame, setPreviewFrame] = useState<'mobile' | 'desktop'>('desktop');
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const locale = draft?.locale || 'en';
@@ -990,104 +994,148 @@ export default function StoreSetup() {
                 </div>
               )}
 
-              {/* DIRECT BUYER VIEW */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between px-1 text-xs text-slate-500">
-                  <span className="font-mono font-semibold text-emerald-800" dir="ltr">
-                    kadalink.vercel.app/store/{previewStore.slug}
-                  </span>
-                  <span className="font-semibold">{copy.reserved}</span>
-                </div>
+              {/* REAL WEBSITE FRAME CHROME */}
+              <div className="space-y-2.5">
+                <div
+                  className={`mx-auto transition-all duration-300 rounded-[1.75rem] border border-slate-300/90 bg-slate-900 shadow-2xl overflow-hidden ${
+                    previewFrame === 'mobile' ? 'max-w-[390px]' : 'w-full'
+                  }`}
+                >
+                  {/* Realistic Browser Top Bar */}
+                  <div className="bg-slate-900 px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 text-white border-b border-slate-800">
+                    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+                      <span className="w-2.5 h-2.5 rounded-full bg-rose-400/80" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-amber-400/80" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/80" />
+                    </div>
 
-                <StorefrontView
-                  store={previewStore}
-                  locale={locale}
-                  onLocaleChange={switchLanguage}
-                  cart={previewCart}
-                  onAddToCart={(product) => {
-                    setPreviewCart((prev) => {
-                      const existing = prev.find((item) => item.product.id === product.id);
-                      return existing
-                        ? prev.map((item) =>
-                            item.product.id === product.id ? { ...item, quantity: Math.min(99, item.quantity + 1) } : item
-                          )
-                        : [...prev, { product, quantity: 1 }];
-                    });
-                  }}
-                  onUpdateQuantity={(productId, qty) => {
-                    setPreviewCart((prev) =>
-                      qty <= 0
-                        ? prev.filter((item) => item.product.id !== productId)
-                        : prev.map((item) => (item.product.id === productId ? { ...item, quantity: qty } : item))
-                    );
-                  }}
-                  onOpenCart={() => setIsPreviewCartOpen(true)}
-                  isCartOpen={isPreviewCartOpen}
-                  onCloseCart={() => setIsPreviewCartOpen(false)}
-                  previewMode
-                />
+                    <div
+                      dir="ltr"
+                      className="flex-1 min-w-0 max-w-md mx-auto rounded-full bg-slate-800/90 border border-slate-700 px-3 py-1 flex items-center gap-1.5 text-[11px] font-mono text-emerald-300"
+                    >
+                      <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
+                      <span className="truncate">
+                        https://kadalink.vercel.app/store/{previewStore.slug}
+                      </span>
+                    </div>
+
+                    <div className="hidden md:flex items-center gap-1 rounded-lg bg-slate-800 p-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewFrame('desktop')}
+                        aria-label="Desktop website view"
+                        className={`p-1 rounded-md transition-colors cursor-pointer ${
+                          previewFrame === 'desktop'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Monitor className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewFrame('mobile')}
+                        aria-label="Mobile website view"
+                        className={`p-1 rounded-md transition-colors cursor-pointer ${
+                          previewFrame === 'mobile'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Interactive Real Storefront Inside Browser Frame */}
+                  <div className="bg-white">
+                    <StorefrontView
+                      store={previewStore}
+                      locale={locale}
+                      onLocaleChange={switchLanguage}
+                      cart={previewCart}
+                      onAddToCart={(product) => {
+                        setPreviewCart((prev) => {
+                          const existing = prev.find((item) => item.product.id === product.id);
+                          return existing
+                            ? prev.map((item) =>
+                                item.product.id === product.id ? { ...item, quantity: Math.min(99, item.quantity + 1) } : item
+                              )
+                            : [...prev, { product, quantity: 1 }];
+                        });
+                      }}
+                      onUpdateQuantity={(productId, qty) => {
+                        setPreviewCart((prev) =>
+                          qty <= 0
+                            ? prev.filter((item) => item.product.id !== productId)
+                            : prev.map((item) => (item.product.id === productId ? { ...item, quantity: qty } : item))
+                        );
+                      }}
+                      onOpenCart={() => setIsPreviewCartOpen(true)}
+                      isCartOpen={isPreviewCartOpen}
+                      onCloseCart={() => setIsPreviewCartOpen(false)}
+                      previewMode
+                    />
+                  </div>
+                </div>
               </div>
 
-              {/* COLLECT WHATSAPP NUMBER & HIGHLIGHTED PUBLISH CTA */}
+              {/* COMPACT BOTTOM WHATSAPP LAUNCH DOCK */}
               <form
                 onSubmit={(e) => void handlePublishStore(e)}
-                className="grid gap-4 rounded-2xl border-2 border-emerald-500 bg-gradient-to-br from-emerald-50 via-white to-emerald-50/70 p-4 sm:p-5 shadow-md"
+                className="rounded-2xl border border-slate-200 bg-slate-50/95 p-3 sm:p-4 shadow-sm space-y-2.5"
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="relative flex h-2.5 w-2.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600" />
-                    </span>
-                    <h2 className="text-base sm:text-lg font-black text-slate-900">{copy.whatsappSectionTitle}</h2>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <label className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5 shrink-0">
+                    <MessageCircle className="w-4 h-4 text-[#25D366] shrink-0" />
+                    <span>{copy.whatsappSectionTitle}</span>
+                  </label>
+
+                  <div className="flex items-center gap-1.5 sm:max-w-xs w-full">
+                    <select
+                      aria-label="Country calling code"
+                      className="min-h-10 w-24 sm:w-28 shrink-0 rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-900 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                      dir="ltr"
+                      value={callingCode}
+                      onChange={(e) => {
+                        const code = e.target.value;
+                        setCallingCode(code);
+                        const matched = getCountryByCallingCode(code);
+                        if (matched) patch({ whatsappNumber: code + nationalPhone });
+                      }}
+                    >
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.callingCode}>
+                          {c.flag} {c.callingCode}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="tel"
+                      data-clarity-mask="true"
+                      autoComplete="tel"
+                      dir="ltr"
+                      required
+                      maxLength={15}
+                      placeholder="9000012345"
+                      value={nationalPhone}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/[^0-9]/g, '');
+                        setNationalPhone(digits);
+                        patch({ whatsappNumber: callingCode + digits });
+                      }}
+                      className="min-h-10 w-full min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-mono font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
+                    />
                   </div>
-                  <p className="text-xs text-slate-600">{copy.numberHelp}</p>
-                </div>
-
-                <div className="flex gap-2">
-                  <select
-                    aria-label="Country calling code"
-                    className="min-h-12 w-32 sm:w-40 shrink-0 rounded-xl border border-slate-300 bg-white px-2.5 py-3 text-xs sm:text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
-                    dir="ltr"
-                    value={callingCode}
-                    onChange={(e) => {
-                      const code = e.target.value;
-                      setCallingCode(code);
-                      const matched = getCountryByCallingCode(code);
-                      if (matched) patch({ whatsappNumber: code + nationalPhone });
-                    }}
-                  >
-                    {COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.callingCode}>
-                        {c.flag} {c.callingCode} ({c.name})
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    type="tel"
-                    data-clarity-mask="true"
-                    autoComplete="tel"
-                    dir="ltr"
-                    required
-                    maxLength={15}
-                    placeholder="9000012345"
-                    value={nationalPhone}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/[^0-9]/g, '');
-                      setNationalPhone(digits);
-                      patch({ whatsappNumber: callingCode + digits });
-                    }}
-                    className="min-h-12 w-full min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-mono font-bold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:border-emerald-700 focus:outline-2 focus:outline-emerald-700"
-                  />
                 </div>
 
                 <button
                   type="submit"
-                  disabled={busy || !draft.products.length}
-                  className="inline-flex min-h-13 w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] px-5 py-3.5 text-base font-black text-white shadow-xl shadow-emerald-600/30 ring-4 ring-emerald-500/25 transition-all cursor-pointer disabled:opacity-55"
+                  disabled={busy || !draft.products.length || nationalPhone.replace(/[^0-9]/g, '').length < 5}
+                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] px-4 py-3 text-sm sm:text-base font-black text-white shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:bg-slate-300 disabled:text-slate-600 disabled:shadow-none disabled:cursor-not-allowed"
                 >
-                  <Rocket className="h-5 w-5" />
+                  <Rocket className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" />
                   <span>{busy ? t.saving : copy.publishBtn}</span>
                 </button>
               </form>

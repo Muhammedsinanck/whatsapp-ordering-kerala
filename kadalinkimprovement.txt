@@ -1,17 +1,20 @@
-for change lanugage button it's size should not change and each time don't show the current language , it should be shown in the drop down menu, and in the changing texts, it should not show change language , 
-instead it should show the language options
+After adding the product in preview page customers are not getting feeling of seeing their website, have that feeling 
+and in bottom add small input field for adding phone number, and after adding, next button will be create and share your website for receiving orders 
 
-there are some ui imrpovements that can be made 
-claim website , should be changed to create your website in few clicks 
-then share you website link to customers 
-received order through whatsapp 
-rephrase above 3 points and put such that customers can understand 
+think like senior principal front end egineer who has deep knowledge in customer psychology and ui/ux , also think like end users are non technical people
 
-change to whatch how customers order through your website 
+also we need to next leap 
 
-3 ticks mark is reptition so remove it 
+since non technical people won't be able to navigate through this ui , create production ready ai native application such that customer can send voice 
+and based on that ai will setup everything for them without manual intervention, and maintain the UI steps and all same (along with improvements planned), but 
+when customer ask a question it should automatically go to those pages 
 
-slow the video and don't automatically go to the next section it should stay in the one section 
-All sections after mobile animation is unwanted, but add one text transition such that what each step represents make the animation more better 
+eg: 
+show me the available webstores , thne it should go to the stores page, 
 
-think like principal front end engineer, principal product manager, principal engineer 
+add product to the store 1, then it shoul change the page dynamically guide the customer until product is uploaded, 
+
+another example is when product requires use good ai models , which can generate complex items like unnakaya and if customer wants to take the photo, then it should 
+automatically turn on the camera, what ever manually can be done through the website should be able to also done through voice assistant 
+
+keep in mind users will be purely non technical 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAllStores, getStoresByOwner, getUserByEmail } from '@/lib/db';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
-import { canAccessStoreAssistant, isAdminEmail } from '@/lib/accounts';
+import { isAdminEmail } from '@/lib/accounts';
 import {
   buildSellerCopilotPrompt,
   runLocalCopilotFallback,
@@ -20,9 +20,6 @@ export async function GET(request: NextRequest) {
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-  if (session.role !== 'admin' || !canAccessStoreAssistant(session.email)) {
-    return NextResponse.json({ error: 'Store Assistant is enabled for admin accounts only.' }, { status: 403 });
   }
   return NextResponse.json({
     configured: {
@@ -47,18 +44,41 @@ interface LlmCallResult {
   };
 }
 
+interface AudioAttachment {
+  base64: string;
+  mimeType: string;
+}
+
 async function callGeminiText(
   apiKey: string,
   systemPrompt: string,
   history: HistoryTurn[],
-  message: string
+  message: string,
+  audio?: AudioAttachment | null
 ): Promise<LlmCallResult> {
+  const userParts: Array<Record<string, unknown>> = [];
+  if (audio) {
+    userParts.push({
+      inlineData: {
+        mimeType: audio.mimeType,
+        data: audio.base64
+      }
+    });
+    userParts.push({
+      text: message
+        ? `Listen to the attached voice recording (hint transcript: "${message}"), transcribe accurately into "transcript", and respond according to your SOP.`
+        : 'Listen carefully to this voice message from the seller (English, Malayalam, Hindi, Arabic, Manglish, or Hinglish), transcribe accurately into "transcript", and respond + emit UI directives according to your SOP.'
+    });
+  } else {
+    userParts.push({ text: message });
+  }
+
   const contents = [
     ...history.slice(-8).map((h) => ({
       role: h.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: h.text }]
     })),
-    { role: 'user', parts: [{ text: message }] }
+    { role: 'user', parts: userParts }
   ];
 
   let lastError = 'Gemini API request failed.';
@@ -186,13 +206,10 @@ async function callGroqText(
 export async function POST(request: NextRequest) {
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {
-    return NextResponse.json({ error: 'Sign in required to use the Seller Assistant.' }, { status: 401 });
-  }
-  if (session.role !== 'admin' || !canAccessStoreAssistant(session.email)) {
-    return NextResponse.json({ error: 'Store Assistant is enabled for admin accounts only.' }, { status: 403 });
+    return NextResponse.json({ error: 'Sign in required to use the Voice Store Assistant.' }, { status: 401 });
   }
 
-  const limit = checkRateLimit(`ai:assistant:${session.email}:${getClientIp(request)}`, 30, 10 * 60 * 1000);
+  const limit = checkRateLimit(`ai:assistant:${session.email}:${getClientIp(request)}`, 40, 10 * 60 * 1000);
   if (!limit.allowed) {
     return rateLimitResponse(limit.retryAfterSeconds, 'Assistant limit reached. Please wait a couple of minutes.');
   }
@@ -201,6 +218,8 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as {
       message?: string;
+      audioBase64?: string;
+      audioMimeType?: string;
       history?: HistoryTurn[];
       activeStoreSlug?: string;
       draftState?: CreateDraftState;
@@ -209,8 +228,20 @@ export async function POST(request: NextRequest) {
     };
 
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
-    if (!message) {
-      return NextResponse.json({ error: 'Type a message first.' }, { status: 400 });
+    const rawAudioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+    const rawAudioMime = typeof body.audioMimeType === 'string' ? body.audioMimeType.trim().toLowerCase() : '';
+    const baseAudioMime = rawAudioMime.split(';')[0]?.trim() || 'audio/webm';
+    const hasValidAudio =
+      Boolean(rawAudioBase64) &&
+      rawAudioBase64.length <= 4_500_000 &&
+      /^audio\/(webm|mp4|mpeg|mp3|ogg|wav|aac|flac)$/.test(baseAudioMime);
+
+    const audioAttachment: AudioAttachment | null = hasValidAudio
+      ? { base64: rawAudioBase64, mimeType: baseAudioMime }
+      : null;
+
+    if (!message && !audioAttachment) {
+      return NextResponse.json({ error: 'Speak or type a message first.' }, { status: 400 });
     }
 
     const history = Array.isArray(body.history)
@@ -260,12 +291,17 @@ export async function POST(request: NextRequest) {
       let llmMode: 'groq' | 'gemini' | null = null;
       let usingCustomKey = false;
 
-      if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey) {
+      // Prefer Gemini directly when voice audio is attached (native multimodal audio transcription + reasoning)
+      if (audioAttachment && geminiKey && provider !== 'groq') {
+        llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
+        llmMode = 'gemini';
+        usingCustomKey = Boolean(customKey && geminiKey === customKey);
+      } else if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey && message) {
         llmResult = await callGroqText(groqKey, systemPrompt, history, message);
         llmMode = 'groq';
         usingCustomKey = Boolean(customKey && groqKey === customKey);
       } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
-        llmResult = await callGeminiText(geminiKey, systemPrompt, history, message);
+        llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
         llmMode = 'gemini';
         usingCustomKey = Boolean(customKey && geminiKey === customKey);
       }
@@ -312,7 +348,7 @@ export async function POST(request: NextRequest) {
     }
 
     const fallbackOutput = runLocalCopilotFallback({
-      message,
+      message: message || 'create a store',
       stores,
       activeStoreSlug: body.activeStoreSlug,
       draftState,
