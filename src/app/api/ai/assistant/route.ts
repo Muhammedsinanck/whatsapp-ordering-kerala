@@ -7,6 +7,7 @@ import {
   buildSellerCopilotPrompt,
   runLocalCopilotFallback,
   sanitizeUnifiedCopilotOutput,
+  tryInstantCopilotFastPath,
   type CreateDraftState
 } from '@/lib/store-assistant';
 import { estimateTokensFromText, recordAiUsageEvent } from '@/lib/ai-usage';
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-const GEMINI_MODELS = ['gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+const GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash'];
 
 interface LlmCallResult {
   parsed: Record<string, unknown>;
@@ -92,7 +93,8 @@ async function callGeminiText(
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
         generationConfig: {
-          temperature: 0.3,
+          temperature: 0.25,
+          maxOutputTokens: 450,
           responseMimeType: 'application/json'
         }
       })
@@ -225,6 +227,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as {
       message?: string;
+      inputMode?: 'voice' | 'text';
       audioBase64?: string;
       audioMimeType?: string;
       history?: HistoryTurn[];
@@ -238,6 +241,8 @@ export async function POST(request: NextRequest) {
     };
 
     sessionEmail = session.email;
+    const requestedInputMode: 'voice' | 'text' =
+      body.inputMode === 'voice' || Boolean(body.audioBase64) ? 'voice' : 'text';
     requestCurrentPath = typeof body.currentPath === 'string' ? body.currentPath.slice(0, 160) : '/';
     requestActiveStoreSlug = body.activeStoreSlug;
     const requestPreviousPath =
@@ -299,6 +304,61 @@ export async function POST(request: NextRequest) {
         : process.env.GROQ_API_KEY || '';
 
     let llmFailureDetail: string | undefined;
+
+    if (provider !== 'built-in' && message) {
+      const fastOutput = tryInstantCopilotFastPath({
+        message,
+        stores,
+        activeStoreSlug: body.activeStoreSlug,
+        currentPath: requestCurrentPath,
+        draftState,
+        origin,
+        sellerName: user?.name || session.email.split('@')[0],
+        isAdmin,
+        pendingConfirmation
+      });
+      if (fastOutput) {
+        const latencyMs = Date.now() - requestStartMs;
+        await recordAiUsageEvent({
+          userEmail: session.email,
+          storeSlug: body.activeStoreSlug,
+          kind: 'assistant',
+          provider: 'built-in',
+          model: 'fast-path-v1',
+          keySource: 'free',
+          promptTokens: 0,
+          completionTokens: 0,
+          totalTokens: 0,
+          imageCount: 0,
+          latencyMs
+        }).catch(() => {});
+
+        await recordAiChatLog({
+          userEmail: session.email,
+          currentPath: requestCurrentPath,
+          activeStoreSlug: body.activeStoreSlug,
+          eventType: 'chat_turn',
+          status: 'ok',
+          inputMode: audioAttachment || requestedInputMode === 'voice' ? 'voice' : 'text',
+          userMessage: message,
+          transcript: fastOutput.transcript,
+          assistantReply: fastOutput.reply,
+          provider: 'built-in',
+          model: 'fast-path-v1',
+          latencyMs,
+          uiDirectives: (fastOutput.uiDirectives || []).map((d) => ({
+            type: d.type,
+            path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
+            tab: d.type === 'navigate' ? d.tab : undefined,
+            storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
+            productName: 'productName' in d ? d.productName : undefined
+          })),
+          actions: []
+        }).catch(() => {});
+
+        return NextResponse.json(fastOutput);
+      }
+    }
 
     if (provider !== 'built-in') {
       const systemPrompt = buildSellerCopilotPrompt({
@@ -372,7 +432,7 @@ export async function POST(request: NextRequest) {
           activeStoreSlug: body.activeStoreSlug,
           eventType: 'chat_turn',
           status: output.actions.length > 0 ? 'pending_confirm' : 'ok',
-          inputMode: audioAttachment ? 'voice' : 'text',
+          inputMode: audioAttachment || requestedInputMode === 'voice' ? 'voice' : 'text',
           userMessage: message,
           transcript: output.transcript,
           assistantReply: output.reply,

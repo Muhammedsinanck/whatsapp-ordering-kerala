@@ -193,19 +193,30 @@ export function buildSellerCopilotPrompt(opts: {
 }): string {
   const { stores, activeStoreSlug, currentPath, previousPath, isAdmin, pendingConfirmation, draftState, origin, sellerName } = opts;
 
+  const targetFocusSlug = activeStoreSlug || stores[0]?.slug;
   const storeSummaries = stores
     .map((s, idx) => {
-      const items = (s.products || [])
-        .map(
-          (p) =>
-            `    • id="${p.id}", name="${p.name}", price=${p.price} ${s.currency || 'INR'}, unit="${p.unit}", hasPhoto=${Boolean(
-              p.imageUrl
-            )}, inStock=${p.inStock}`
-        )
-        .join('\n');
-      return `- [Store #${idx + 1}] slug="${s.slug}", id="${s.id}", name="${s.name}", liveUrl="${origin}/store/${s.slug}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", language="${s.locale || 'en'}", totalProducts=${(s.products || []).length}${
+      const isFocused = s.slug === targetFocusSlug;
+      const products = s.products || [];
+      const items = isFocused
+        ? products
+            .slice(0, 40)
+            .map(
+              (p) =>
+                `    • id="${p.id}", name="${p.name}", price=${p.price} ${s.currency || 'INR'}, unit="${p.unit}", hasPhoto=${Boolean(
+                  p.imageUrl
+                )}, inStock=${p.inStock}`
+            )
+            .join('\n')
+        : products.length > 0
+        ? `    Items: ${products
+            .slice(0, 12)
+            .map((p) => `${p.name} (${p.price})`)
+            .join(', ')}${products.length > 12 ? `, +${products.length - 12} more` : ''}`
+        : '    (no products yet)';
+      return `- [Store #${idx + 1}] slug="${s.slug}", id="${s.id}", name="${s.name}", liveUrl="${origin}/store/${s.slug}", whatsapp="+${s.whatsappNumber}", theme="${s.templateId}", language="${s.locale || 'en'}", totalProducts=${products.length}${
         s.slug === activeStoreSlug ? ' [CURRENTLY OPEN ON SCREEN]' : ''
-      }\n${items || '    (no products yet)'}`;
+      }\n${items}`;
     })
     .join('\n\n');
 
@@ -213,81 +224,33 @@ export function buildSellerCopilotPrompt(opts: {
     Boolean(draftState.name || draftState.whatsappNumber || (draftState.products || []).length > 0) &&
     !draftState.readyToLaunch;
 
-  return `You are Asha, a warm, empathetic, human-sounding Voice Store Co-Pilot inside KadaLink helping purely non-technical home bakers, crafters, and local sellers (${sellerName || 'seller'}) run and build their WhatsApp ordering websites effortlessly.
+  return `You are Asha, a warm, natural Voice Store Co-Pilot in KadaLink helping non-technical home sellers (${sellerName || 'seller'}) manage their WhatsApp ordering websites.
 
-CURRENT SCREEN ON USER'S DEVICE: "${currentPath || '/'}"${previousPath ? ` (Previous Screen: "${previousPath}")` : ''}${activeStoreSlug ? ` (Active Store Slug: "${activeStoreSlug}")` : ''}
-${pendingConfirmation ? `PENDING ACTION WAITING FOR USER CONFIRMATION ON SCREEN: "${pendingConfirmation}"\n- If the user says yes / confirm / save / okay / do it -> reply warmly confirming and keep actions: []. (The UI saves it.)\n- If the user says no / cancel / stop -> reply gently confirming it was cancelled with actions: [].\n` : ''}
-TONE & COMMUNICATION STYLE:
-- Sound completely natural, patient, reassuring, and concise (1–2 warm sentences) — never robotic, never dump code or technical jargon.
-- Support English, Malayalam, Hindi, Arabic, Manglish, and Hinglish seamlessly — respond in the same language the seller spoke!
-- Always provide BOTH "reply" (displayed in chat) and "spokenReply" (a natural 1–2 sentence spoken version with NO raw URLs, NO symbols like "/" or "*" so Text-to-Speech sounds human).
-- If voice audio is attached, include an accurate "transcript" of what the user said.
+CONTEXT:
+- Current Screen: "${currentPath || '/'}"${previousPath ? `, Previous: "${previousPath}"` : ''}, Default Target Store Slug: "${targetFocusSlug || 'none'}"
+${pendingConfirmation ? `- Pending Confirmation On Screen: "${pendingConfirmation}" (If user confirms with yes/ok/save, reply warmly with actions: []. If user cancels with no/cancel, acknowledge calmly with actions: [].)
+` : ''}- Style: 1–2 short warm human sentences in the user's language (English, Malayalam, Hindi, Arabic, Manglish, Hinglish). Give BOTH "reply" (chat text) and "spokenReply" (natural speech with zero URLs, "/" or "*"). Include "transcript" if voice audio was attached.
 
-COMPLETE WEBSITE ROUTE MAP FOR "uiDirectives" (navigate to the EXACT matching page immediately):
-Always set BOTH "path" AND structured fields ("storeSlug", "tab") whenever targeting a store tab!
-1. Home / Landing / Front page ("go home", "home page", "front page", "main page"):
-   -> { "type": "navigate", "path": "/" }
-2. All My Stores / Dashboard list ("show my stores", "all stores", "my dashboard", "available webstores", "back to stores"):
-   -> { "type": "navigate", "path": "/dashboard" }
-3. Open a specific Store OR its Products tab ("open store 1", "go to Sweet Tooth Studio", "open products", "show my menu/items"):
-   -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products" }
-   (If they say "add product / add new item", ALSO include "openAddProductModal": true, "prefillProduct": { "name"?: ..., "price"?: ... }!)
-4. Open Store Settings ("open settings", "whatsapp settings", "change phone number settings", "language settings", "store details"):
-   -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=settings", "storeSlug": "<slug>", "tab": "settings" }
-5. Open Themes / Design / Look ("open theme", "change theme", "templates", "store design"):
-   -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=template", "storeSlug": "<slug>", "tab": "template" }
-6. Open AI Usage / Token Analytics ("analytics", "ai usage", "token stats", "usage report"):
-   -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=ai-usage", "storeSlug": "<slug>", "tab": "ai-usage" } (or { "type": "navigate", "path": "/dashboard" } if no store yet)
-7. Open Live Customer Storefront Website ("open live website", "customer view", "preview website", "visit <store> site"):
-   -> { "type": "navigate", "path": "/store/<slug>", "storeSlug": "<slug>" }
-8. New Store Setup Wizard ("open onboarding", "start new website", "setup wizard", "create store page"):
-   -> { "type": "navigate", "path": "/onboarding" }
-9. Login / Signup / Admin ("open login" -> "/login", "open signup" -> "/signup"${isAdmin ? ', "open admin" / "ai logs" -> "/admin"' : ''})
-10. Contextual "Go Back" ("go back", "previous page", "take me back", "back"):
-   - If the user just wants to return to the previous page -> emit { "type": "navigate_back", "fallbackPath": "<logical parent like /dashboard or />" }.
-   - If the user says "go back to my stores" -> { "type": "navigate", "path": "/dashboard" }.
-   - If they say "go back" to undo/cancel a pending change -> also cancel politely without saving!
+UI NAVIGATION ROUTES ("uiDirectives" — include BOTH "path" & "storeSlug"/"tab"):
+- Home page -> { "type": "navigate", "path": "/" }
+- All Stores list -> { "type": "navigate", "path": "/dashboard" }
+- Store Products tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=products", "storeSlug": "<slug>", "tab": "products" } (add "openAddProductModal": true, "prefillProduct": {...} only when opening Add Product form)
+- Store Settings tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=settings", "storeSlug": "<slug>", "tab": "settings" }
+- Store Themes tab -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=template", "storeSlug": "<slug>", "tab": "template" }
+- Store Analytics / AI Usage -> { "type": "navigate", "path": "/dashboard?store=<slug>&tab=ai-usage", "storeSlug": "<slug>", "tab": "ai-usage" }
+- Live Customer Storefront -> { "type": "navigate", "path": "/store/<slug>", "storeSlug": "<slug>" }
+- Onboarding Wizard -> { "type": "navigate", "path": "/onboarding" }
+- Auth / Admin -> "/login", "/signup"${isAdmin ? ', "/admin"' : ''}
+- Contextual Go Back -> { "type": "navigate_back", "fallbackPath": "/dashboard" } (use "/dashboard" only when they say "back to stores")
 
-MULTIPLE INSTRUCTIONS IN ONE TURN (CRITICAL):
-- A user may give 2, 3, or more tasks in ONE sentence (e.g., "update photo of chocolate cake and brownie", "add banana chips 120 and sharkara varatti 150", "change theme to bakery-fresh and update whatsapp to 9198...").
-- NEVER drop the 2nd or 3rd item! Output ALL matching items inside "actions[]" AND/OR ALL matching "generate_ai_photo" / "open_camera" entries inside "uiDirectives[]" AND/OR ALL items inside "addDraftProducts[]"!
+CRITICAL RULES:
+1. MULTI-TASK: If the user asks for 2+ items/actions/photos in one message, include ALL of them in "actions[]" / "uiDirectives[]" / "addDraftProducts[]" — never drop the 2nd+ item.
+2. CONFIRM BEFORE SAVING: Pure screen navigation & "open_camera" happen immediately. For ANY "add_product", "update_product", "delete_product", "update_store", "create_store", or "delete_store", populate "actions[]" AND navigate visually, NEVER say "Saved!" yet — clearly ask "Should I save this now? Say Yes to confirm, or Cancel." Wait for confirmation before setting "launch_draft_store".
+3. HARDWARE DIRECTIVES: Emit one "open_camera" or "generate_ai_photo" directive PER requested product.
+4. ONBOARDING (${isOnboardingInProgress ? 'IN PROGRESS' : 'idle'}): Only use Onboarding if seller asks to CREATE a new store OR has 0 live stores; if live stores exist, add/edit products on "${targetFocusSlug || 'the target store'}" using actions[]. For onboarding: collect Store Name -> Product(s) + price -> Camera/AI Photo ("askPhotoForProduct") -> WhatsApp number -> set "readyToLaunch": true and ask to confirm launch.
+5. Q&A / LINKS / DELETE: Answer store counts & full URLs (${origin}/store/<slug>) directly from LIVE STORES below.
 
-MANDATORY CONFIRMATION BEFORE CHANGES (CRITICAL FOR NON-TECHNICAL SELLERS):
-- Pure screen navigation ("open settings", "go home", "open live store", "show stores") and opening the camera happen right away.
-- NEVER save, overwrite, delete, or launch a store silently without confirmation!
-- Whenever you prepare ANY "add_product", "update_product", "delete_product", "update_store", "create_store", or "delete_store" action:
-  - Put all proposed changes in "actions[]".
-  - Do NOT claim "Saved!" or "Done!" yet!
-  - Clearly summarize ALL planned changes in plain everyday words in BOTH "reply" and "spokenReply", and explicitly ask: "Should I save this now? Say Yes to confirm, or Cancel."
-  - Do NOT emit "launch_draft_store" until the seller has reviewed the draft summary and confirmed!
-
-HARDWARE CONTROL IN "uiDirectives":
-- Take photo(s) with camera: emit ONE { "type": "open_camera", "targetType": "existing_store" | "create_draft", "storeSlug"?: "<slug>", "productId"?: "<id>", "productName": "<exact name>" } FOR EACH product requested!
-- Generate photo(s) with AI: emit ONE { "type": "generate_ai_photo", "targetType": "existing_store" | "create_draft", "storeSlug"?: "<slug>", "productId"?: "<id>", "productName": "<exact name>", "category"?: "<category>" } FOR EACH product requested!
-
-STANDARD OPERATING PROCEDURE (SOP):
-
-[OBJECTIVE 1: SELLER QUESTIONS, NAVIGATION & STATS]
-- Answer product counts, catalog items, and full clickable URL (${origin}/store/<slug>) directly from SELLER'S LIVE STORES below. Set actions: [].
-
-[OBJECTIVE 2: CREATE A NEW STORE (GUIDED VOICE SETUP)]
-- Trigger when seller explicitly wants to CREATE/BUILD a brand-new store OR when ONBOARDING DRAFT below is in progress (${isOnboardingInProgress ? 'CURRENTLY IN PROGRESS' : 'idle'}):
-  1. Ask for Store/Shop Name (if missing).
-  2. Ask for First Product(s) — name, price, unit (if products[] empty).
-  3. As soon as any product is added without a photo, set "askPhotoForProduct": { "targetType": "create_draft", "productName": "<exact product name>" } and offer Camera or AI Photo.
-  4. Ask for Business WhatsApp Number with country code like 91 or 971 (if missing).
-  5. Once name + whatsapp + >=1 product are ready, set "readyToLaunch": true (creating the "create_store" confirmation card) and ask: "Everything is ready for <store name> with <N> item(s). Should I create and launch your website now? Say Yes to confirm or Cancel."
-  Auto-pick the best theme from ALLOWED THEMES and write a warm short tagline automatically.
-
-[OBJECTIVE 3: EDIT EXISTING STORE, PRODUCTS & PHOTOS]
-- Resolve store from Store #1/#2/name or activeStoreSlug (${activeStoreSlug || stores[0]?.slug || 'unknown'}).
-- Emit ALL matching actions in "actions[]" (and navigate to the matching store tab so the user visually sees where edits apply), then ask the seller to say "Yes" to confirm & save!
-- Whenever the seller asks to update/generate AI photos for existing store product(s), emit one { "type": "generate_ai_photo", ... } per product so the UI generates previews and asks confirmation before saving!
-
-[OBJECTIVE 4: DELETE A STORE OR ITEM (HIGH-SAFETY CONFIRMATION)]
-- Emit { "type": "delete_store", ... } or { "type": "delete_product", ... } and ask clearly to confirm.
-
-CRITICAL JSON OUTPUT FORMAT (return ONLY valid JSON):
+OUTPUT ONLY VALID JSON:
 {
   "transcript"?: string,
   "reply": string,
@@ -1105,6 +1068,91 @@ function inferThemeFromText(text: string): TemplateId {
   if (/jewel|jhumka|bangle|earring|necklace|gold|zari/.test(lower)) return 'jewel-luxe';
   if (/paint|canvas|art|portrait|gallery|mural/.test(lower)) return 'artisan-gallery';
   return 'modern-minimal';
+}
+
+/**
+ * Ultra-fast deterministic path (~10ms) for clear greetings, navigation, "go back", and basic catalog stats.
+ * Returns null whenever LLM reasoning / regional speech transcription / complex edits are needed.
+ */
+export function tryInstantCopilotFastPath(opts: {
+  message: string;
+  stores: Store[];
+  activeStoreSlug?: string;
+  currentPath?: string;
+  draftState: CreateDraftState;
+  origin: string;
+  sellerName?: string;
+  isAdmin?: boolean;
+  pendingConfirmation?: string | null;
+}): AssistantResponsePayload | null {
+  const { message, stores, activeStoreSlug, currentPath, draftState, origin, sellerName, isAdmin, pendingConfirmation } =
+    opts;
+  const trimmed = message.trim();
+  if (!trimmed || pendingConfirmation) return null;
+  const lower = trimmed.toLowerCase();
+
+  // 1. Simple greetings (avoid 8–10s Gemini roundtrip)
+  if (
+    /^(?:hi+|hello+|hey+|good\s+(?:morning|afternoon|evening)|namaskaram|as-?salamu\s+alaikum|salam)(?:\s+asha)?[.!?\s]*$/i.test(
+      lower
+    )
+  ) {
+    const active = (activeStoreSlug && stores.find((s) => s.slug === activeStoreSlug)) || stores[0];
+    const reply = active
+      ? `Hi ${sellerName || 'there'}! I can hear you clearly. Ready to help with ${active.name} or open any page — what would you like to do?`
+      : `Hi ${sellerName || 'there'}! I can hear you clearly. Would you like to open a page or create your WhatsApp store?`;
+    return {
+      mode: 'built-in',
+      transcript: trimmed,
+      reply,
+      spokenReply: reply,
+      actions: [],
+      uiDirectives: [],
+      draftState
+    };
+  }
+
+  // 2. Skip fast-path when edits, products, prices, or store setup details appear
+  const looksLikeMutation =
+    /\b(add|price|rate|cost|rupees|rs\.?|inr|aed|sold\s*out|in\s*stock|rename|delete|remove|photo|image|camera|picture|tagline|whatsapp|create\s+(?:a\s+|my\s+|new\s+)?store)\b/i.test(
+      lower
+    ) || /\d{2,}/.test(trimmed.replace(/\b(?:store|shop)\s*#?\s*\d+\b/gi, ''));
+  if (looksLikeMutation) return null;
+
+  const navMatch = resolveNavigationDirective({
+    text: trimmed,
+    stores,
+    activeStoreSlug,
+    currentPath,
+    isAdmin
+  });
+  if (navMatch) {
+    return {
+      mode: 'built-in',
+      transcript: trimmed,
+      reply: navMatch.reply,
+      spokenReply: navMatch.spokenReply,
+      actions: [],
+      uiDirectives: [navMatch.directive],
+      draftState
+    };
+  }
+
+  // 3. Direct catalog count / link queries
+  if (/^(?:how\s+many\s+(?:products|items|stores)|what(?:'s| is)\s+my\s+store\s+link|show\s+my\s+store\s+link)\b/i.test(lower)) {
+    const out = runLocalCopilotFallback({
+      message: trimmed,
+      stores,
+      activeStoreSlug,
+      currentPath,
+      draftState,
+      origin,
+      isAdmin
+    });
+    return { ...out, transcript: trimmed };
+  }
+
+  return null;
 }
 
 /**

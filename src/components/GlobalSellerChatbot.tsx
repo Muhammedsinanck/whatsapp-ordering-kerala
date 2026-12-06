@@ -112,9 +112,23 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 const VAD_SPEECH_RMS = 0.022;
-const VAD_SILENCE_MS = 1150;
+const VAD_SILENCE_MS = 650;
 const VAD_IDLE_RESET_MS = 12000;
 const VAD_MAX_TURN_MS = 16000;
+
+function getContextualThinkingLabel(text: string, hasAudio?: boolean): string {
+  const lower = text.trim().toLowerCase();
+  if (!lower && hasAudio) return 'Asha is listening & replying…';
+  if (/^(?:hi|hello|hey|namaskaram|salam)\b/i.test(lower)) return 'Asha is replying…';
+  if (/\b(open|go\s+to|show|list|back|home|settings|theme|analytics|onboarding|website)\b/i.test(lower)) {
+    return 'Opening the right page…';
+  }
+  if (/\b(photo|image|picture|camera)\b/i.test(lower)) return 'Preparing photo options…';
+  if (/\b(add|update|change|price|sold\s*out|create|delete|yes|confirm)\b/i.test(lower)) {
+    return 'Preparing your changes…';
+  }
+  return 'Asha is thinking…';
+}
 
 /**
  * Hands-free, always-on Voice Store Assistant ("Asha") with Web Audio VAD auto-send.
@@ -129,6 +143,7 @@ export default function GlobalSellerChatbot() {
 
   const [input, setInput] = useState('');
   const [thinking, setThinking] = useState(false);
+  const [thinkingLabel, setThinkingLabel] = useState('Asha is thinking…');
   const [busyActionMsgId, setBusyActionMsgId] = useState<string | null>(null);
   const [busyPhotoMsgId, setBusyPhotoMsgId] = useState<string | null>(null);
   const [draftState, setDraftState] = useState<CreateDraftState>({ products: [] });
@@ -143,6 +158,9 @@ export default function GlobalSellerChatbot() {
 
   const isMicOnRef = useRef(false);
   const turnLockedRef = useRef(false);
+  const isSpeakingRef = useRef(false);
+  const isInFlightRef = useRef(false);
+  const bargeInFramesRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -449,8 +467,16 @@ export default function GlobalSellerChatbot() {
             return;
           }
 
+          // Text-first speed optimization: if Web Speech API already transcribed clear speech (>= 3 chars),
+          // send clean text immediately (~10ms-1s) instead of uploading a heavy audio blob (~8-10s)!
+          const cleanHint = hint.trim();
+          if (cleanHint.length >= 3) {
+            await sendMessageRef.current(cleanHint);
+            return;
+          }
+
           const base64 = blob.size >= 450 ? await blobToBase64(blob) : '';
-          await sendMessageRef.current(hint, {
+          await sendMessageRef.current(cleanHint, {
             audioBase64: base64 || undefined,
             audioMimeType: base64 ? mimeType : undefined
           });
@@ -501,10 +527,6 @@ export default function GlobalSellerChatbot() {
       const samples = new Uint8Array(analyser.fftSize);
       vadIntervalRef.current = setInterval(() => {
         if (!isMicOnRef.current || !analyserRef.current) return;
-        if (turnLockedRef.current) {
-          setAudioLevel(0);
-          return;
-        }
 
         analyserRef.current.getByteTimeDomainData(samples);
         let sumSq = 0;
@@ -513,6 +535,35 @@ export default function GlobalSellerChatbot() {
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / samples.length);
+
+        // Live Barge-In: if Asha is speaking (and not waiting on an API call), interrupting her by voice immediately wakes the mic!
+        if (turnLockedRef.current) {
+          if (isSpeakingRef.current && !isInFlightRef.current && rms > VAD_SPEECH_RMS * 1.9) {
+            bargeInFramesRef.current += 1;
+            if (bargeInFramesRef.current >= 2) {
+              bargeInFramesRef.current = 0;
+              if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+              }
+              if (speakTimerRef.current) {
+                clearTimeout(speakTimerRef.current);
+                speakTimerRef.current = null;
+              }
+              isSpeakingRef.current = false;
+              setIsSpeaking(false);
+              turnLockedRef.current = false;
+              setHearingSpeech(true);
+              setAudioLevel(Math.min(1, rms * 9));
+              beginListeningTurnRef.current();
+              return;
+            }
+          } else {
+            bargeInFramesRef.current = 0;
+          }
+          setAudioLevel(0);
+          return;
+        }
+
         setAudioLevel(Math.min(1, rms * 9));
 
         const now = Date.now();
@@ -525,7 +576,7 @@ export default function GlobalSellerChatbot() {
           setHearingSpeech(true);
         }
 
-        // Auto-send immediately after brief silence (~1.15s) with ZERO extra tap!
+        // Auto-send immediately after brief pause (~0.65s) with ZERO extra tap!
         if (
           hasSpokenRef.current &&
           (now - lastSpeechTsRef.current >= VAD_SILENCE_MS || now - turnStartTsRef.current >= VAD_MAX_TURN_MS)
@@ -554,7 +605,7 @@ export default function GlobalSellerChatbot() {
         if (!hasSpokenRef.current && now - turnStartTsRef.current >= VAD_IDLE_RESET_MS) {
           stopActiveRecorder(true);
         }
-      }, 80);
+      }, 70);
 
       beginListeningTurnRef.current();
     } catch (err) {
@@ -591,10 +642,11 @@ export default function GlobalSellerChatbot() {
       clearTimeout(speakTimerRef.current);
       speakTimerRef.current = null;
     }
+    isSpeakingRef.current = false;
     setIsSpeaking(false);
     turnLockedRef.current = false;
     if (isMicOnRef.current) {
-      setTimeout(() => beginListeningTurnRef.current(), 220);
+      setTimeout(() => beginListeningTurnRef.current(), 120);
     }
   };
 
@@ -611,6 +663,7 @@ export default function GlobalSellerChatbot() {
         return;
       }
       turnLockedRef.current = true;
+      isSpeakingRef.current = true;
       setIsSpeaking(true);
       stopSpeechRecognition();
       stopActiveRecorder(true);
@@ -1251,6 +1304,8 @@ export default function GlobalSellerChatbot() {
     }
 
     turnLockedRef.current = true;
+    isInFlightRef.current = true;
+    setThinkingLabel(getContextualThinkingLabel(trimmed, Boolean(options?.audioBase64)));
     setThinking(true);
     setErrorMsg('');
 
@@ -1283,6 +1338,7 @@ export default function GlobalSellerChatbot() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: trimmed,
+          inputMode: options?.audioBase64 || isMicOnRef.current ? 'voice' : 'text',
           audioBase64: options?.audioBase64,
           audioMimeType: options?.audioMimeType,
           history,
@@ -1360,6 +1416,7 @@ export default function GlobalSellerChatbot() {
         err instanceof Error ? err.message : undefined
       );
     } finally {
+      isInFlightRef.current = false;
       setThinking(false);
       if (!spokeOut) {
         turnLockedRef.current = false;
@@ -1894,7 +1951,7 @@ export default function GlobalSellerChatbot() {
 
               {thinking && (
                 <div className="text-xs text-emerald-700 font-semibold italic">
-                  Asha is updating your store…
+                  {thinkingLabel}
                 </div>
               )}
               {errorMsg && (
@@ -1936,7 +1993,7 @@ export default function GlobalSellerChatbot() {
                     {!isMicOn
                       ? 'Tap Once: Turn On Always-Listening Mic'
                       : thinking
-                      ? 'Thinking & opening page…'
+                      ? thinkingLabel
                       : isSpeaking
                       ? 'Asha speaking…'
                       : hearingSpeech
