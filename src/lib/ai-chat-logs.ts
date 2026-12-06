@@ -54,7 +54,7 @@ let lastSync = 0;
 let writeQueue: Promise<void> = Promise.resolve();
 
 function hasBlobToken(): boolean {
-  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  return Boolean(!process.env.KADALINK_DATA_DIR && process.env.BLOB_READ_WRITE_TOKEN);
 }
 
 function readLocalLogs(): AiChatAuditEntry[] {
