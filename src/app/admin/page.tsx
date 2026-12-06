@@ -8,6 +8,7 @@ import { GoogleUser, Store } from '@/types';
 import SellerStoreEditor from '@/components/SellerStoreEditor';
 import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
 import AdminUsersPanel from '@/components/AdminUsersPanel';
+import AdminAiLogsPanel from '@/components/AdminAiLogsPanel';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -613,6 +614,9 @@ export default function AdminPage() {
           title="Platform AI Token & Cost Analysis"
           subtitle="Live tokens, AI image generation & INR cost breakdown across all sellers"
         />
+
+        {/* AI Voice & Chat Audit + Error Logs */}
+        <AdminAiLogsPanel />
 
         {/* Stores Table Header & Filter */}
         <section className="space-y-4">

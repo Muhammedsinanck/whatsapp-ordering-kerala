@@ -98,12 +98,25 @@ export default function DashboardPage() {
               openAddProductModal?: boolean;
               prefillProduct?: { name?: string; price?: number; unit?: string; category?: string };
             };
+            const effectiveSlug = pending.storeSlug || targetSlug;
             if (pending.tab) setRequestedTab(pending.tab);
-            if (pending.openAddProductModal && (!pending.storeSlug || pending.storeSlug === targetSlug)) {
+            if (pending.openAddProductModal && (!pending.storeSlug || pending.storeSlug === effectiveSlug)) {
               setTimeout(() => {
                 window.dispatchEvent(
                   new CustomEvent('kadalink-voice-command', {
-                    detail: { type: 'open_add_product', prefill: pending.prefillProduct }
+                    detail: {
+                      type: 'open_add_product',
+                      tab: pending.tab || 'products',
+                      prefill: pending.prefillProduct
+                    }
+                  })
+                );
+              }, 140);
+            } else if (pending.tab) {
+              setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent('kadalink-voice-command', {
+                    detail: { type: 'switch_tab', tab: pending.tab }
                   })
                 );
               }, 120);
@@ -137,30 +150,41 @@ export default function DashboardPage() {
       }
       if (detail.type === 'open_store' && detail.storeSlug) {
         const nextTab = detail.tab || 'products';
+        setRequestedSlug(detail.storeSlug);
         setRequestedTab(nextTab);
         const found = userStores.find((s) => s.slug === detail.storeSlug);
         if (found) {
           setCurrentStore(found);
-          if (detail.openAddProductModal) {
-            setTimeout(() => {
+          setTimeout(() => {
+            window.dispatchEvent(
+              new CustomEvent('kadalink-voice-command', {
+                detail: { type: 'switch_tab', tab: nextTab }
+              })
+            );
+            if (detail.openAddProductModal) {
               window.dispatchEvent(
                 new CustomEvent('kadalink-voice-command', {
                   detail: { type: 'open_add_product', prefill: detail.prefillProduct }
                 })
               );
-            }, 80);
-          }
+            }
+          }, 80);
         } else if (user) {
           void loadUserStores(user.email, detail.storeSlug, isPlatformAdmin(user)).then(() => {
-            if (detail.openAddProductModal) {
-              setTimeout(() => {
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent('kadalink-voice-command', {
+                  detail: { type: 'switch_tab', tab: nextTab }
+                })
+              );
+              if (detail.openAddProductModal) {
                 window.dispatchEvent(
                   new CustomEvent('kadalink-voice-command', {
                     detail: { type: 'open_add_product', prefill: detail.prefillProduct }
                   })
                 );
-              }, 120);
-            }
+              }
+            }, 120);
           });
         }
       }

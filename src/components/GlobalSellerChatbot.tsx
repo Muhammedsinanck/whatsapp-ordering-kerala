@@ -53,6 +53,23 @@ interface ChatMessage {
   photoResolvedUrl?: string;
   photoSkipped?: boolean;
   applied?: boolean;
+  cancelled?: boolean;
+}
+
+function isVoiceConfirmPhrase(text: string): boolean {
+  const clean = text.trim().toLowerCase().replace(/[.!,?]+$/g, '');
+  if (!clean || clean.split(/\s+/).length > 6) return false;
+  return /^(?:yes(?:\s+(?:please|confirm|save(?:\s+it)?|apply(?:\s+it)?|create(?:\s+it)?|launch(?:\s+it)?|delete(?:\s+it)?|do\s+it|ok|okay|sure))?|yeah|yep|yup|ok|okay|sure|confirm|save(?:\s+it)?|apply(?:\s+it)?|create\s+it|launch\s+it|do\s+it|go\s+ahead|sheri|athe|haan|haa|theek\s+hai|naam)$/.test(
+    clean
+  );
+}
+
+function isVoiceCancelPhrase(text: string): boolean {
+  const clean = text.trim().toLowerCase().replace(/[.!,?]+$/g, '');
+  if (!clean || clean.split(/\s+/).length > 6) return false;
+  return /^(?:no(?:\s+(?:thanks|cancel|stop|don'?t))?|nope|cancel(?:\s+it)?|stop|don'?t(?:\s+save|\s+do\s+it)?|never\s*mind|undo|venda|vendam|nahi|mat\s+karo)$/.test(
+    clean
+  );
 }
 
 function renderMessageTextWithLinks(text: string) {
@@ -143,6 +160,10 @@ export default function GlobalSellerChatbot() {
   const sendMessageRef = useRef<
     (text: string, opts?: { audioBase64?: string; audioMimeType?: string }) => Promise<void>
   >(async () => {});
+  const navHistoryRef = useRef<string[]>([]);
+  const cameraQueueRef = useRef<
+    Array<{ msgId: string; productName: string; photoPrompt: PhotoPromptSpec }>
+  >([]);
 
   // In-app automatic camera capture state
   const [cameraModal, setCameraModal] = useState<{
@@ -169,9 +190,32 @@ export default function GlobalSellerChatbot() {
       id: 'welcome',
       role: 'assistant',
       mode: 'built-in',
-      text: 'Hi! I’m Asha. Your mic stays ready — just speak naturally (English, Malayalam, Hindi, Arabic) and pause for a second. I’ll open pages, add items like Unnakaya, turn on your camera, or build your store automatically.'
+      text: 'Hi! I’m Asha. Your mic stays ready — just speak naturally (English, Malayalam, Hindi, Arabic) and pause for a second. I’ll open pages, take multiple instructions, and ask you to confirm before saving any change.'
     }
   ]);
+
+  const reportErrorAndLog = useCallback(
+    (friendlyMsg: string, debugDetail?: string) => {
+      setErrorMsg(friendlyMsg);
+      const currentFullUrl =
+        typeof window !== 'undefined' ? `${pathname || '/'}${window.location.search || ''}` : pathname || '/';
+      void fetch('/api/ai/client-error', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventType: 'client_error',
+          status: 'error',
+          inputMode: isMicOnRef.current ? 'voice' : 'text',
+          currentPath: currentFullUrl,
+          activeStoreSlug,
+          errorMessage: friendlyMsg,
+          debugDetail
+        })
+      }).catch(() => {});
+    },
+    [activeStoreSlug, pathname]
+  );
 
   const checkSession = () => {
     void fetch('/api/auth/session', { credentials: 'include' })
@@ -186,14 +230,26 @@ export default function GlobalSellerChatbot() {
     return () => window.removeEventListener('auth-state-changed', checkSession);
   }, [pathname]);
 
+  const pushNavHistory = useCallback((url: string) => {
+    const clean = url || '/';
+    const stack = navHistoryRef.current;
+    if (stack[stack.length - 1] !== clean) {
+      stack.push(clean);
+      if (stack.length > 20) stack.shift();
+    }
+  }, []);
+
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      pushNavHistory(`${pathname || '/'}${window.location.search || ''}`);
+    }
     if (pathname?.startsWith('/store/')) {
       setActiveStoreSlug(pathname.replace('/store/', '').split('/')[0]);
     } else if (typeof window !== 'undefined' && pathname === '/dashboard') {
       const s = new URLSearchParams(window.location.search).get('store');
       setActiveStoreSlug(s || undefined);
     }
-  }, [pathname]);
+  }, [pathname, pushNavHistory]);
 
   useEffect(() => {
     const handleActiveStoreChange = (e: Event) => {
@@ -501,11 +557,14 @@ export default function GlobalSellerChatbot() {
       }, 80);
 
       beginListeningTurnRef.current();
-    } catch {
+    } catch (err) {
       shutdownAlwaysOnMic();
-      setErrorMsg('Please allow microphone permission so Asha can hear your voice.');
+      reportErrorAndLog(
+        'Please allow microphone permission so Asha can hear your voice.',
+        err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+      );
     }
-  }, [shutdownAlwaysOnMic, stopActiveRecorder, stopSpeechRecognition]);
+  }, [reportErrorAndLog, shutdownAlwaysOnMic, stopActiveRecorder, stopSpeechRecognition]);
 
   const toggleAlwaysOnMic = useCallback(() => {
     if (isMicOnRef.current) {
@@ -575,16 +634,38 @@ export default function GlobalSellerChatbot() {
 
   const navigateForDirective = (dir: Extract<VoiceUiDirective, { type: 'navigate' }>) => {
     const cleanPath = dir.path;
-    const isDashboardList = cleanPath === '/dashboard';
+    const isDashboardList = cleanPath === '/dashboard' || cleanPath.startsWith('/dashboard#');
+
+    let resolvedStoreSlug = dir.storeSlug;
+    let resolvedTab = dir.tab;
+    try {
+      const u = new URL(cleanPath, 'http://local.kadalink');
+      if (!resolvedStoreSlug) resolvedStoreSlug = u.searchParams.get('store') || undefined;
+      const tabParam = u.searchParams.get('tab');
+      if (
+        !resolvedTab &&
+        (tabParam === 'products' || tabParam === 'settings' || tabParam === 'template' || tabParam === 'ai-usage')
+      ) {
+        resolvedTab = tabParam;
+      }
+    } catch {
+      // ignore parse fallback
+    }
+
+    if (isDashboardList) {
+      setActiveStoreSlug(undefined);
+    } else if (resolvedStoreSlug) {
+      setActiveStoreSlug(resolvedStoreSlug);
+    }
 
     if (typeof window !== 'undefined') {
-      if (!isDashboardList && dir.openAddProductModal) {
+      if (!isDashboardList && (resolvedStoreSlug || resolvedTab || dir.openAddProductModal)) {
         sessionStorage.setItem(
           'kadalink_pending_voice_command',
           JSON.stringify({
-            storeSlug: dir.storeSlug,
-            tab: dir.tab || 'products',
-            openAddProductModal: true,
+            storeSlug: resolvedStoreSlug,
+            tab: resolvedTab || 'products',
+            openAddProductModal: Boolean(dir.openAddProductModal),
             prefillProduct: dir.prefillProduct
           })
         );
@@ -595,83 +676,111 @@ export default function GlobalSellerChatbot() {
           window.dispatchEvent(
             new CustomEvent('kadalink-voice-command', { detail: { type: 'clear_store' } })
           );
-        } else if (dir.storeSlug) {
+        } else if (resolvedStoreSlug) {
           window.dispatchEvent(
             new CustomEvent('kadalink-voice-command', {
               detail: {
                 type: 'open_store',
-                storeSlug: dir.storeSlug,
-                tab: dir.tab || 'products',
+                storeSlug: resolvedStoreSlug,
+                tab: resolvedTab || 'products',
                 openAddProductModal: dir.openAddProductModal,
                 prefillProduct: dir.prefillProduct
               }
+            })
+          );
+        } else if (resolvedTab) {
+          window.dispatchEvent(
+            new CustomEvent('kadalink-voice-command', {
+              detail: { type: 'switch_tab', tab: resolvedTab }
             })
           );
         }
       }
     }
 
+    pushNavHistory(cleanPath);
     router.push(cleanPath);
   };
 
-  const persistExistingStoreProductPhoto = async (
-    storeSlug: string,
-    productName: string,
-    imageUrl: string,
-    productId?: string
+  const navigateBackForDirective = (dir: Extract<VoiceUiDirective, { type: 'navigate_back' }>) => {
+    const stack = navHistoryRef.current;
+    const currentFull =
+      typeof window !== 'undefined' ? `${pathname || '/'}${window.location.search || ''}` : pathname || '/';
+
+    let targetBack: string | undefined;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i] && stack[i] !== currentFull) {
+        targetBack = stack[i];
+        stack.length = i + 1;
+        break;
+      }
+    }
+
+    if (!targetBack) {
+      targetBack = dir.fallbackPath || '/dashboard';
+    }
+
+    navigateForDirective({ type: 'navigate', path: targetBack });
+  };
+
+  const logConfirmationAudit = (
+    status: 'confirmed' | 'cancelled',
+    actions: StoreAssistantAction[],
+    via: 'voice' | 'action'
   ) => {
-    const getRes = await fetch(`/api/stores/${encodeURIComponent(storeSlug)}`, { cache: 'no-store' });
-    if (!getRes.ok) throw new Error('Could not load store to update photo.');
-    const targetStore = (await getRes.json()) as Store;
-
-    const updatedProducts = (targetStore.products || []).map((p) =>
-      (productId && p.id === productId) || p.name.toLowerCase() === productName.toLowerCase()
-        ? { ...p, imageUrl }
-        : p
-    );
-
-    const putRes = await fetch(`/api/stores/${encodeURIComponent(storeSlug)}`, {
-      method: 'PUT',
+    const currentFullUrl =
+      typeof window !== 'undefined' ? `${pathname || '/'}${window.location.search || ''}` : pathname || '/';
+    void fetch('/api/ai/client-error', {
+      method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...targetStore, products: updatedProducts })
-    });
-    if (!putRes.ok) {
-      const err = await putRes.json().catch(() => ({}));
-      throw new Error(err.error || 'Could not save product photo.');
-    }
-    notifyStoresChanged();
-    window.dispatchEvent(
-      new CustomEvent('kadalink-voice-command', { detail: { type: 'set_product_photo', imageUrl } })
-    );
+      body: JSON.stringify({
+        eventType: 'confirmation',
+        status,
+        inputMode: via,
+        currentPath: currentFullUrl,
+        activeStoreSlug,
+        actions: actions.map((a) => ({
+          type: a.type,
+          summary: a.summary,
+          storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
+        }))
+      })
+    }).catch(() => {});
   };
 
   const attachResolvedPhoto = async (
     msgId: string,
     photoPrompt: PhotoPromptSpec,
     imageUrl: string,
-    sourceLabel: string
+    sourceLabel: string,
+    options?: { queueForConfirm?: boolean }
   ) => {
     if (photoPrompt.targetType === 'create_draft') {
-      const updatedProducts = draftState.products.map((p) =>
-        (photoPrompt.productId && p.id === photoPrompt.productId) ||
-        p.name.toLowerCase() === photoPrompt.productName.toLowerCase()
-          ? { ...p, imageUrl }
-          : p
-      );
-      const nextDraft: CreateDraftState = { ...draftState, products: updatedProducts };
-      setDraftState(nextDraft);
+      setDraftState((prev) => ({
+        ...prev,
+        products: prev.products.map((p) =>
+          (photoPrompt.productId && p.id === photoPrompt.productId) ||
+          p.name.toLowerCase() === photoPrompt.productName.toLowerCase()
+            ? { ...p, imageUrl }
+            : p
+        )
+      }));
 
       const followText = `${sourceLabel} added for "${photoPrompt.productName}"! Say another product to add, or say "launch my store" when ready.`;
-      speakReply(followText);
+      if (!options?.queueForConfirm) speakReply(followText);
       setMessages((prev) => [
         ...prev.map((m) => (m.id === msgId ? { ...m, photoResolvedUrl: imageUrl } : m)),
-        {
-          id: `followup-${Date.now()}`,
-          role: 'assistant',
-          mode: hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in',
-          text: followText
-        }
+        ...(options?.queueForConfirm
+          ? []
+          : [
+              {
+                id: `followup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                role: 'assistant' as const,
+                mode: (hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in') as ChatMessage['mode'],
+                text: followText
+              }
+            ])
       ]);
       return;
     }
@@ -683,8 +792,8 @@ export default function GlobalSellerChatbot() {
       window.dispatchEvent(
         new CustomEvent('kadalink-voice-command', { detail: { type: 'set_product_photo', imageUrl } })
       );
-      const followText = `${sourceLabel} attached to "${photoPrompt.productName}". Tell me what you'd like to do next!`;
-      speakReply(followText);
+      const followText = `${sourceLabel} attached to "${photoPrompt.productName}" — say "Yes" or tap below to confirm and save!`;
+      if (!options?.queueForConfirm) speakReply(followText);
       setMessages((prev) => [
         ...prev.map((m) =>
           m.id === msgId
@@ -700,34 +809,65 @@ export default function GlobalSellerChatbot() {
               }
             : m
         ),
-        {
-          id: `followup-${Date.now()}`,
-          role: 'assistant',
-          mode: hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in',
-          text: followText
-        }
+        ...(options?.queueForConfirm
+          ? []
+          : [
+              {
+                id: `followup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                role: 'assistant' as const,
+                mode: (hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in') as ChatMessage['mode'],
+                text: followText
+              }
+            ])
       ]);
       return;
     }
 
+    // Existing live product photo update -> stage as confirmation action so non-technical sellers approve before overwriting!
     if (photoPrompt.storeSlug) {
-      await persistExistingStoreProductPhoto(
-        photoPrompt.storeSlug,
-        photoPrompt.productName,
-        imageUrl,
-        photoPrompt.productId
+      const stagedAction: StoreAssistantAction = {
+        type: 'update_product',
+        storeSlug: photoPrompt.storeSlug,
+        storeName: photoPrompt.storeSlug,
+        productId: photoPrompt.productId || '',
+        productName: photoPrompt.productName,
+        summary: `Update photo for "${photoPrompt.productName}"`,
+        patch: { imageUrl }
+      };
+
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== msgId) return m;
+          const existingActions = (m.actions || []).filter(
+            (a) =>
+              !(
+                a.type === 'update_product' &&
+                a.productName.toLowerCase() === photoPrompt.productName.toLowerCase()
+              )
+          );
+          return {
+            ...m,
+            applied: false,
+            cancelled: false,
+            photoResolvedUrl: imageUrl,
+            actions: [...existingActions, stagedAction]
+          };
+        })
       );
-      const followText = `Updated photo for "${photoPrompt.productName}"! Tell me if you want to add another product or open your store.`;
-      speakReply(followText);
-      setMessages((prev) => [
-        ...prev.map((m) => (m.id === msgId ? { ...m, photoResolvedUrl: imageUrl } : m)),
-        {
-          id: `followup-${Date.now()}`,
-          role: 'assistant',
-          mode: hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in',
-          text: followText
-        }
-      ]);
+
+      if (!options?.queueForConfirm) {
+        const promptText = `Photo preview ready for "${photoPrompt.productName}". Should I save this photo? Say "Yes" to confirm, or Cancel.`;
+        speakReply(promptText);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `followup-${Date.now()}`,
+            role: 'assistant',
+            mode: hasRealKeyReady ? (serverKeys.gemini ? 'gemini' : 'groq') : 'built-in',
+            text: promptText
+          }
+        ]);
+      }
     }
   };
 
@@ -739,13 +879,17 @@ export default function GlobalSellerChatbot() {
       const url = await uploadProductImage(file);
       await attachResolvedPhoto(msgId, photoPrompt, url, 'Photo');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Photo upload failed.');
+      reportErrorAndLog(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
       setBusyPhotoMsgId(null);
     }
   };
 
-  const handleGenerateAiPhoto = async (msgId: string, photoPrompt: PhotoPromptSpec) => {
+  const handleGenerateAiPhoto = async (
+    msgId: string,
+    photoPrompt: PhotoPromptSpec,
+    options?: { queueForConfirm?: boolean }
+  ): Promise<boolean> => {
     setBusyPhotoMsgId(msgId);
     setErrorMsg('');
     try {
@@ -762,13 +906,18 @@ export default function GlobalSellerChatbot() {
       });
       const data = await res.json();
       if (!res.ok || !data.url) {
-        setErrorMsg(data.error || 'Could not generate AI image.');
-        return;
+        reportErrorAndLog(data.error || `Could not generate AI image for "${photoPrompt.productName}".`);
+        return false;
       }
       window.dispatchEvent(new CustomEvent('kadalink-ai-usage-changed'));
-      await attachResolvedPhoto(msgId, photoPrompt, data.url, 'AI studio photo');
-    } catch {
-      setErrorMsg('Network error generating image.');
+      await attachResolvedPhoto(msgId, photoPrompt, data.url, 'AI studio photo', options);
+      return true;
+    } catch (err) {
+      reportErrorAndLog(
+        `Network error generating image for "${photoPrompt.productName}".`,
+        err instanceof Error ? err.message : undefined
+      );
+      return false;
     } finally {
       setBusyPhotoMsgId(null);
     }
@@ -829,7 +978,17 @@ export default function GlobalSellerChatbot() {
       }
 
       notifyStoresChanged();
-      setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, applied: true } : m)));
+      logConfirmationAudit('confirmed', actions, 'action');
+      setMessages((prev) => [
+        ...prev.map((m) => (m.id === msgId ? { ...m, applied: true } : m)),
+        {
+          id: `saved-${Date.now()}`,
+          role: 'assistant',
+          mode: 'built-in',
+          text: `Saved ${actions.length} change${actions.length === 1 ? '' : 's'}! What would you like to do next?`
+        }
+      ]);
+      speakReply(`Done! Saved your changes.`);
 
       if (slugs[0]) {
         navigateForDirective({
@@ -840,10 +999,25 @@ export default function GlobalSellerChatbot() {
         });
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to apply updates.');
+      reportErrorAndLog(err instanceof Error ? err.message : 'Failed to apply updates.');
     } finally {
       setBusyActionMsgId(null);
     }
+  };
+
+  const handleCancelActions = (msgId: string, actions: StoreAssistantAction[], via: 'voice' | 'action' = 'action') => {
+    logConfirmationAudit('cancelled', actions, via);
+    const cancelText = 'Okay, cancelled — nothing was saved or changed.';
+    speakReply(cancelText);
+    setMessages((prev) => [
+      ...prev.map((m) => (m.id === msgId ? { ...m, cancelled: true } : m)),
+      {
+        id: `cancelled-${Date.now()}`,
+        role: 'assistant',
+        mode: 'built-in',
+        text: cancelText
+      }
+    ]);
   };
 
   const handleConfirmCreateStore = async (msgId: string, storeDraft: StoreCreationDraft) => {
@@ -858,13 +1032,18 @@ export default function GlobalSellerChatbot() {
       });
       const created = await res.json();
       if (!res.ok) {
-        setErrorMsg(created.error || 'Could not create store.');
+        reportErrorAndLog(created.error || 'Could not create store.');
         return;
       }
 
       setDraftState({ products: [] });
       setActiveStoreSlug(created.slug);
       notifyStoresChanged();
+      logConfirmationAudit(
+        'confirmed',
+        [{ type: 'create_store', summary: `Created "${created.name}"`, storeDraft }],
+        'action'
+      );
       const liveUrl = `${window.location.origin}/store/${created.slug}`;
       const doneText = `"${created.name}" is now live! Opening your new website now: ${liveUrl}`;
       speakReply(`Congratulations! ${created.name} is now live. Opening your website now.`);
@@ -878,8 +1057,8 @@ export default function GlobalSellerChatbot() {
         }
       ]);
       router.push(`/store/${created.slug}`);
-    } catch {
-      setErrorMsg('Network error creating store.');
+    } catch (err) {
+      reportErrorAndLog('Network error creating store.', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyActionMsgId(null);
     }
@@ -895,7 +1074,7 @@ export default function GlobalSellerChatbot() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setErrorMsg(err.error || 'Could not delete store.');
+        reportErrorAndLog(err.error || 'Could not delete store.');
         return;
       }
       if (activeStoreSlug === storeSlug) setActiveStoreSlug(undefined);
@@ -910,26 +1089,42 @@ export default function GlobalSellerChatbot() {
           text: `Done — "${storeName}" has been permanently deleted.`
         }
       ]);
-    } catch {
-      setErrorMsg('Network error deleting store.');
+    } catch (err) {
+      reportErrorAndLog('Network error deleting store.', err instanceof Error ? err.message : undefined);
     } finally {
       setBusyActionMsgId(null);
     }
   };
 
-  const executeUiDirectives = (
+  const confirmMessageActions = async (msg: ChatMessage) => {
+    if (!msg.actions || msg.actions.length === 0) return;
+    if (msg.actions[0].type === 'create_store') {
+      await handleConfirmCreateStore(msg.id, msg.actions[0].storeDraft);
+    } else if (msg.actions[0].type === 'delete_store') {
+      await handleConfirmDeleteStore(msg.id, msg.actions[0].storeSlug, msg.actions[0].storeName);
+    } else {
+      await handleApplyEditActions(msg.id, msg.actions);
+    }
+  };
+
+  const executeUiDirectives = async (
     assistantMsgId: string,
     directives: VoiceUiDirective[] | undefined,
     resolvedActions: StoreAssistantAction[],
     resolvedDraft: CreateDraftState
   ) => {
     if (!directives || directives.length === 0) return;
+
+    const cameraQueue: Array<{ msgId: string; productName: string; photoPrompt: PhotoPromptSpec }> = [];
+    const generateTasks: PhotoPromptSpec[] = [];
+
     for (const dir of directives) {
       if (dir.type === 'navigate') {
         navigateForDirective(dir);
+      } else if (dir.type === 'navigate_back') {
+        navigateBackForDirective(dir);
       } else if (dir.type === 'open_camera') {
-        setCameraModal({
-          isOpen: true,
+        cameraQueue.push({
           msgId: assistantMsgId,
           productName: dir.productName,
           photoPrompt: {
@@ -940,7 +1135,7 @@ export default function GlobalSellerChatbot() {
           }
         });
       } else if (dir.type === 'generate_ai_photo') {
-        void handleGenerateAiPhoto(assistantMsgId, {
+        generateTasks.push({
           targetType: dir.targetType,
           storeSlug: dir.storeSlug,
           productId: dir.productId,
@@ -948,22 +1143,72 @@ export default function GlobalSellerChatbot() {
           category: dir.category
         });
       } else if (dir.type === 'launch_draft_store') {
-        const createAction = resolvedActions.find((a) => a.type === 'create_store');
-        if (createAction && createAction.type === 'create_store') {
-          void handleConfirmCreateStore(assistantMsgId, createAction.storeDraft);
-        } else if (resolvedDraft.name && resolvedDraft.whatsappNumber && resolvedDraft.products.length > 0) {
-          void handleConfirmCreateStore(assistantMsgId, {
-            name: resolvedDraft.name,
-            whatsappNumber: resolvedDraft.whatsappNumber,
-            tagline: resolvedDraft.tagline,
-            description: resolvedDraft.description,
-            country: resolvedDraft.country,
-            currency: resolvedDraft.currency,
-            locale: resolvedDraft.locale,
-            templateId: resolvedDraft.templateId,
-            products: resolvedDraft.products
-          });
+        if (
+          resolvedActions.length === 0 &&
+          resolvedDraft.name &&
+          resolvedDraft.whatsappNumber &&
+          resolvedDraft.products.length > 0
+        ) {
+          const summary = `Create "${resolvedDraft.name}" with ${resolvedDraft.products.length} product(s)`;
+          const createAction: StoreAssistantAction = {
+            type: 'create_store',
+            summary,
+            storeDraft: {
+              name: resolvedDraft.name,
+              whatsappNumber: resolvedDraft.whatsappNumber,
+              tagline: resolvedDraft.tagline || `Fresh orders from ${resolvedDraft.name} directly on WhatsApp`,
+              description: resolvedDraft.description || '',
+              country: resolvedDraft.country || 'IN',
+              currency: resolvedDraft.currency || 'INR',
+              locale: resolvedDraft.locale || 'en',
+              templateId: resolvedDraft.templateId || 'bakery-fresh',
+              products: resolvedDraft.products
+            }
+          };
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantMsgId ? { ...m, actions: [createAction] } : m))
+          );
         }
+      }
+    }
+
+    if (cameraQueue.length > 0) {
+      const [first, ...rest] = cameraQueue;
+      cameraQueueRef.current = rest;
+      setCameraModal({
+        isOpen: true,
+        msgId: first.msgId,
+        productName: first.productName,
+        photoPrompt: first.photoPrompt
+      });
+    }
+
+    if (generateTasks.length > 0) {
+      let generatedCount = 0;
+      const isMultiOrExisting = generateTasks.length > 1 || generateTasks[0].targetType === 'existing_store';
+      for (const spec of generateTasks) {
+        const ok = await handleGenerateAiPhoto(assistantMsgId, spec, {
+          queueForConfirm: isMultiOrExisting
+        });
+        if (ok) generatedCount += 1;
+      }
+
+      if (isMultiOrExisting && generatedCount > 0) {
+        const names = generateTasks.map((g) => `"${g.productName}"`).join(' and ');
+        const msgText =
+          generateTasks[0].targetType === 'existing_store'
+            ? `Ready with ${generatedCount} new photo preview${generatedCount === 1 ? '' : 's'} for ${names}. Should I save ${generatedCount === 1 ? 'it' : 'all of them'}? Say "Yes" to confirm, or Cancel.`
+            : `Generated ${generatedCount} studio photo${generatedCount === 1 ? '' : 's'} for ${names}!`;
+        speakReply(msgText);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `multi-photo-${Date.now()}`,
+            role: 'assistant',
+            mode: 'built-in',
+            text: msgText
+          }
+        ]);
       }
     }
   };
@@ -980,6 +1225,29 @@ export default function GlobalSellerChatbot() {
     if (!trimmed && !options?.audioBase64) {
       turnLockedRef.current = false;
       return;
+    }
+
+    const pendingConfirmMsg = [...messages]
+      .reverse()
+      .find((m) => m.role === 'assistant' && m.actions && m.actions.length > 0 && !m.applied && !m.cancelled);
+
+    // Immediate hands-free Confirm/Cancel when unambiguous text/transcript is already available
+    if (pendingConfirmMsg && trimmed && !options?.audioBase64) {
+      if (isVoiceConfirmPhrase(trimmed)) {
+        turnLockedRef.current = true;
+        setInput('');
+        setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: trimmed }]);
+        await confirmMessageActions(pendingConfirmMsg);
+        turnLockedRef.current = false;
+        if (isMicOnRef.current) setTimeout(() => beginListeningTurnRef.current(), 250);
+        return;
+      }
+      if (isVoiceCancelPhrase(trimmed)) {
+        setInput('');
+        setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: trimmed }]);
+        handleCancelActions(pendingConfirmMsg.id, pendingConfirmMsg.actions!, 'voice');
+        return;
+      }
     }
 
     turnLockedRef.current = true;
@@ -1002,6 +1270,11 @@ export default function GlobalSellerChatbot() {
     ]);
     if (!options?.audioBase64) setInput('');
 
+    const currentFullUrl =
+      typeof window !== 'undefined' ? `${pathname || '/'}${window.location.search || ''}` : pathname || '/';
+    const stack = navHistoryRef.current;
+    const previousPath = stack.length >= 2 ? stack[stack.length - 2] : undefined;
+
     let spokeOut = false;
     try {
       const res = await fetch('/api/ai/assistant', {
@@ -1014,6 +1287,11 @@ export default function GlobalSellerChatbot() {
           audioMimeType: options?.audioMimeType,
           history,
           activeStoreSlug,
+          currentPath: currentFullUrl,
+          previousPath,
+          pendingConfirmation: pendingConfirmMsg
+            ? pendingConfirmMsg.actions!.map((a) => a.summary).join('; ')
+            : null,
           draftState: options?.overrideDraft ?? draftState,
           provider,
           customApiKey: customApiKey.trim() || undefined
@@ -1022,11 +1300,34 @@ export default function GlobalSellerChatbot() {
 
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || 'Could not reach assistant right now.');
+        reportErrorAndLog(data.error || 'Could not reach assistant right now.');
         return;
       }
 
       window.dispatchEvent(new CustomEvent('kadalink-ai-usage-changed'));
+
+      const spokenTranscript =
+        (typeof data.transcript === 'string' && data.transcript.trim()) || trimmed;
+
+      // Hands-free voice audio Confirm/Cancel detection after Whisper/Gemini transcribes audio
+      if (pendingConfirmMsg && spokenTranscript) {
+        if (isVoiceConfirmPhrase(spokenTranscript)) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === userMsgId ? { ...m, text: `🎙️ "${spokenTranscript}"` } : m))
+          );
+          spokeOut = true;
+          await confirmMessageActions(pendingConfirmMsg);
+          return;
+        }
+        if (isVoiceCancelPhrase(spokenTranscript)) {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === userMsgId ? { ...m, text: `🎙️ "${spokenTranscript}"` } : m))
+          );
+          spokeOut = true;
+          handleCancelActions(pendingConfirmMsg.id, pendingConfirmMsg.actions!, 'voice');
+          return;
+        }
+      }
 
       const nextDraft: CreateDraftState = data.draftState || draftState;
       if (data.draftState) setDraftState(data.draftState);
@@ -1052,28 +1353,12 @@ export default function GlobalSellerChatbot() {
 
       spokeOut = true;
       speakReply(data.spokenReply || data.reply);
-      executeUiDirectives(assistantMsgId, data.uiDirectives, nextActions, nextDraft);
-
-      // Auto-apply non-destructive edits & store launches cleanly with zero extra clicks
-      const hasAutoSaveEdits = nextActions.some(
-        (a) => a.type !== 'delete_store' && a.type !== 'create_store'
+      await executeUiDirectives(assistantMsgId, data.uiDirectives, nextActions, nextDraft);
+    } catch (err) {
+      reportErrorAndLog(
+        'Network error reaching assistant.',
+        err instanceof Error ? err.message : undefined
       );
-      if (hasAutoSaveEdits) {
-        await handleApplyEditActions(
-          assistantMsgId,
-          nextActions.filter((a) => a.type !== 'delete_store' && a.type !== 'create_store')
-        );
-      } else {
-        const alreadyLaunching =
-          Array.isArray(data.uiDirectives) &&
-          data.uiDirectives.some((d: VoiceUiDirective) => d.type === 'launch_draft_store');
-        const createAction = nextActions.find((a) => a.type === 'create_store');
-        if (!alreadyLaunching && createAction && createAction.type === 'create_store') {
-          await handleConfirmCreateStore(assistantMsgId, createAction.storeDraft);
-        }
-      }
-    } catch {
-      setErrorMsg('Network error reaching assistant.');
     } finally {
       setThinking(false);
       if (!spokeOut) {
@@ -1111,6 +1396,34 @@ export default function GlobalSellerChatbot() {
       </span>
     );
   };
+
+  const advanceCameraQueueOrClose = () => {
+    const nextItem = cameraQueueRef.current.shift();
+    if (nextItem) {
+      setCameraModal({
+        isOpen: true,
+        msgId: nextItem.msgId,
+        productName: nextItem.productName,
+        photoPrompt: nextItem.photoPrompt
+      });
+    } else {
+      setCameraModal({ isOpen: false });
+    }
+  };
+
+  const renderCameraModal = () => (
+    <CameraCaptureModal
+      isOpen={cameraModal.isOpen}
+      productName={cameraModal.productName}
+      onClose={advanceCameraQueueOrClose}
+      onCaptureFile={async (file) => {
+        if (cameraModal.msgId && cameraModal.photoPrompt) {
+          await handleUploadPhoto(cameraModal.msgId, cameraModal.photoPrompt, file);
+        }
+        advanceCameraQueueOrClose();
+      }}
+    />
+  );
 
   if (!isOpen) {
     return (
@@ -1165,16 +1478,7 @@ export default function GlobalSellerChatbot() {
           )}
         </div>
 
-        <CameraCaptureModal
-          isOpen={cameraModal.isOpen}
-          productName={cameraModal.productName}
-          onClose={() => setCameraModal({ isOpen: false })}
-          onCaptureFile={async (file) => {
-            if (cameraModal.msgId && cameraModal.photoPrompt) {
-              await handleUploadPhoto(cameraModal.msgId, cameraModal.photoPrompt, file);
-            }
-          }}
-        />
+        {renderCameraModal()}
       </>
     );
   }
@@ -1444,16 +1748,30 @@ export default function GlobalSellerChatbot() {
                                     <Check className="w-3.5 h-3.5" />
                                     <span>Store Created!</span>
                                   </div>
+                                ) : msg.cancelled ? (
+                                  <div className="text-[11px] font-bold text-slate-500">
+                                    Cancelled — store not created
+                                  </div>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    disabled={busyActionMsgId === msg.id}
-                                    onClick={() => void handleConfirmCreateStore(msg.id, draft)}
-                                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                                  >
-                                    <Rocket className="w-3.5 h-3.5" />
-                                    <span>{busyActionMsgId === msg.id ? 'Creating...' : 'Create & Launch Store'}</span>
-                                  </button>
+                                  <div className="flex items-center gap-2 pt-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={busyActionMsgId === msg.id}
+                                      onClick={() => void handleConfirmCreateStore(msg.id, draft)}
+                                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Rocket className="w-3.5 h-3.5" />
+                                      <span>{busyActionMsgId === msg.id ? 'Creating...' : 'Yes, Create Store'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyActionMsgId === msg.id}
+                                      onClick={() => handleCancelActions(msg.id, msg.actions!)}
+                                      className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             );
@@ -1477,18 +1795,32 @@ export default function GlobalSellerChatbot() {
                                     <Check className="w-3.5 h-3.5" />
                                     <span>Deleted</span>
                                   </div>
+                                ) : msg.cancelled ? (
+                                  <div className="text-[11px] font-bold text-slate-500">
+                                    Cancelled — store kept safe
+                                  </div>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    disabled={busyActionMsgId === msg.id}
-                                    onClick={() =>
-                                      void handleConfirmDeleteStore(msg.id, del.storeSlug, del.storeName)
-                                    }
-                                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>{busyActionMsgId === msg.id ? 'Deleting...' : 'Yes, Delete Store'}</span>
-                                  </button>
+                                  <div className="flex items-center gap-2 pt-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={busyActionMsgId === msg.id}
+                                      onClick={() =>
+                                        void handleConfirmDeleteStore(msg.id, del.storeSlug, del.storeName)
+                                      }
+                                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      <span>{busyActionMsgId === msg.id ? 'Deleting...' : 'Yes, Delete Store'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyActionMsgId === msg.id}
+                                      onClick={() => handleCancelActions(msg.id, msg.actions!)}
+                                      className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
                                 )}
                               </div>
                             );
@@ -1496,31 +1828,61 @@ export default function GlobalSellerChatbot() {
                         ) : (
                           <>
                             <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
-                              Updated ({msg.actions.length})
+                              Please Confirm ({msg.actions.length} change{msg.actions.length === 1 ? '' : 's'})
                             </div>
-                            <ul className="space-y-1 text-[11px] font-semibold text-slate-800">
-                              {msg.actions.map((act, i) => (
-                                <li key={i} className="flex items-start gap-1.5">
-                                  <span className="text-emerald-600">•</span>
-                                  <span>{act.summary}</span>
-                                </li>
-                              ))}
+                            <ul className="space-y-1.5 text-[11px] font-semibold text-slate-800">
+                              {msg.actions.map((act, i) => {
+                                const thumbUrl =
+                                  act.type === 'update_product'
+                                    ? act.patch.imageUrl
+                                    : act.type === 'add_product'
+                                    ? act.product.imageUrl
+                                    : undefined;
+                                return (
+                                  <li key={i} className="flex items-center gap-2">
+                                    {thumbUrl ? (
+                                      <img
+                                        src={thumbUrl}
+                                        alt=""
+                                        className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                      />
+                                    ) : (
+                                      <span className="text-emerald-600 shrink-0">•</span>
+                                    )}
+                                    <span className="min-w-0 break-words">{act.summary}</span>
+                                  </li>
+                                );
+                              })}
                             </ul>
                             {msg.applied ? (
                               <div className="inline-flex items-center gap-1 text-[11px] font-extrabold text-emerald-700">
                                 <Check className="w-3.5 h-3.5" />
-                                <span>Applied & Saved</span>
+                                <span>Confirmed & Saved</span>
+                              </div>
+                            ) : msg.cancelled ? (
+                              <div className="text-[11px] font-bold text-slate-500">
+                                Cancelled — nothing was changed
                               </div>
                             ) : (
-                              <button
-                                type="button"
-                                disabled={busyActionMsgId === msg.id}
-                                onClick={() => void handleApplyEditActions(msg.id, msg.actions!)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>{busyActionMsgId === msg.id ? 'Saving...' : 'Apply & Save'}</span>
-                              </button>
+                              <div className="flex items-center gap-2 pt-0.5">
+                                <button
+                                  type="button"
+                                  disabled={busyActionMsgId === msg.id}
+                                  onClick={() => void handleApplyEditActions(msg.id, msg.actions!)}
+                                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>{busyActionMsgId === msg.id ? 'Saving...' : 'Yes, Confirm & Save'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyActionMsgId === msg.id}
+                                  onClick={() => handleCancelActions(msg.id, msg.actions!)}
+                                  className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
                             )}
                           </>
                         )}
@@ -1620,16 +1982,7 @@ export default function GlobalSellerChatbot() {
         )}
       </aside>
 
-      <CameraCaptureModal
-        isOpen={cameraModal.isOpen}
-        productName={cameraModal.productName}
-        onClose={() => setCameraModal({ isOpen: false })}
-        onCaptureFile={async (file) => {
-          if (cameraModal.msgId && cameraModal.photoPrompt) {
-            await handleUploadPhoto(cameraModal.msgId, cameraModal.photoPrompt, file);
-          }
-        }}
-      />
+      {renderCameraModal()}
     </>
   );
 }

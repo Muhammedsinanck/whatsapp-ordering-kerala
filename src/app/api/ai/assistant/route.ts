@@ -10,6 +10,7 @@ import {
   type CreateDraftState
 } from '@/lib/store-assistant';
 import { estimateTokensFromText, recordAiUsageEvent } from '@/lib/ai-usage';
+import { recordAiChatLog } from '@/lib/ai-chat-logs';
 
 interface HistoryTurn {
   role: 'user' | 'assistant';
@@ -214,6 +215,12 @@ export async function POST(request: NextRequest) {
     return rateLimitResponse(limit.retryAfterSeconds, 'Assistant limit reached. Please wait a couple of minutes.');
   }
 
+  let sessionEmail = 'anonymous';
+  let requestCurrentPath = '/';
+  let requestActiveStoreSlug: string | undefined;
+  let requestMessage = '';
+  let hadAudioAttachment = false;
+
   const requestStartMs = Date.now();
   try {
     const body = (await request.json()) as {
@@ -222,12 +229,24 @@ export async function POST(request: NextRequest) {
       audioMimeType?: string;
       history?: HistoryTurn[];
       activeStoreSlug?: string;
+      currentPath?: string;
+      previousPath?: string;
+      pendingConfirmation?: string | null;
       draftState?: CreateDraftState;
       provider?: 'auto' | 'gemini' | 'groq' | 'built-in';
       customApiKey?: string;
     };
 
+    sessionEmail = session.email;
+    requestCurrentPath = typeof body.currentPath === 'string' ? body.currentPath.slice(0, 160) : '/';
+    requestActiveStoreSlug = body.activeStoreSlug;
+    const requestPreviousPath =
+      typeof body.previousPath === 'string' ? body.previousPath.slice(0, 160) : undefined;
+    const pendingConfirmation =
+      typeof body.pendingConfirmation === 'string' ? body.pendingConfirmation.slice(0, 300) : null;
+
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
+    requestMessage = message;
     const rawAudioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
     const rawAudioMime = typeof body.audioMimeType === 'string' ? body.audioMimeType.trim().toLowerCase() : '';
     const baseAudioMime = rawAudioMime.split(';')[0]?.trim() || 'audio/webm';
@@ -239,6 +258,7 @@ export async function POST(request: NextRequest) {
     const audioAttachment: AudioAttachment | null = hasValidAudio
       ? { base64: rawAudioBase64, mimeType: baseAudioMime }
       : null;
+    hadAudioAttachment = Boolean(audioAttachment);
 
     if (!message && !audioAttachment) {
       return NextResponse.json({ error: 'Speak or type a message first.' }, { status: 400 });
@@ -278,10 +298,16 @@ export async function POST(request: NextRequest) {
         ? customKey
         : process.env.GROQ_API_KEY || '';
 
+    let llmFailureDetail: string | undefined;
+
     if (provider !== 'built-in') {
       const systemPrompt = buildSellerCopilotPrompt({
         stores,
         activeStoreSlug: body.activeStoreSlug,
+        currentPath: requestCurrentPath,
+        previousPath: requestPreviousPath,
+        isAdmin,
+        pendingConfirmation,
         draftState,
         origin,
         sellerName: user?.name || session.email.split('@')[0]
@@ -291,30 +317,39 @@ export async function POST(request: NextRequest) {
       let llmMode: 'groq' | 'gemini' | null = null;
       let usingCustomKey = false;
 
-      // Prefer Gemini directly when voice audio is attached (native multimodal audio transcription + reasoning)
-      if (audioAttachment && geminiKey && provider !== 'groq') {
-        llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
-        llmMode = 'gemini';
-        usingCustomKey = Boolean(customKey && geminiKey === customKey);
-      } else if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey && message) {
-        llmResult = await callGroqText(groqKey, systemPrompt, history, message);
-        llmMode = 'groq';
-        usingCustomKey = Boolean(customKey && groqKey === customKey);
-      } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
-        llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
-        llmMode = 'gemini';
-        usingCustomKey = Boolean(customKey && geminiKey === customKey);
+      try {
+        // Prefer Gemini directly when voice audio is attached (native multimodal audio transcription + reasoning)
+        if (audioAttachment && geminiKey && provider !== 'groq') {
+          llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
+          llmMode = 'gemini';
+          usingCustomKey = Boolean(customKey && geminiKey === customKey);
+        } else if ((provider === 'groq' || (provider === 'auto' && groqKey)) && groqKey && message) {
+          llmResult = await callGroqText(groqKey, systemPrompt, history, message);
+          llmMode = 'groq';
+          usingCustomKey = Boolean(customKey && groqKey === customKey);
+        } else if ((provider === 'gemini' || provider === 'auto') && geminiKey) {
+          llmResult = await callGeminiText(geminiKey, systemPrompt, history, message, audioAttachment);
+          llmMode = 'gemini';
+          usingCustomKey = Boolean(customKey && geminiKey === customKey);
+        }
+      } catch (llmErr) {
+        llmFailureDetail = llmErr instanceof Error ? llmErr.message : String(llmErr);
+        console.error('LLM call failed, falling back to local co-pilot:', llmFailureDetail);
       }
 
       if (llmResult && llmMode) {
         const output = sanitizeUnifiedCopilotOutput({
           stores,
           activeStoreSlug: body.activeStoreSlug,
+          currentPath: requestCurrentPath,
           draftState,
           parsed: llmResult.parsed,
-          mode: llmMode
+          mode: llmMode,
+          userText: message,
+          isAdmin
         });
 
+        const latencyMs = Date.now() - requestStartMs;
         const logged = await recordAiUsageEvent({
           userEmail: session.email,
           storeSlug: body.activeStoreSlug,
@@ -327,9 +362,36 @@ export async function POST(request: NextRequest) {
           thoughtsTokens: llmResult.usage.thoughtsTokens,
           totalTokens: llmResult.usage.totalTokens,
           imageCount: 0,
-          latencyMs: Date.now() - requestStartMs,
+          latencyMs,
           estimatedTokens: llmResult.usage.estimatedTokens
         }).catch(() => null);
+
+        await recordAiChatLog({
+          userEmail: session.email,
+          currentPath: requestCurrentPath,
+          activeStoreSlug: body.activeStoreSlug,
+          eventType: 'chat_turn',
+          status: output.actions.length > 0 ? 'pending_confirm' : 'ok',
+          inputMode: audioAttachment ? 'voice' : 'text',
+          userMessage: message,
+          transcript: output.transcript,
+          assistantReply: output.reply,
+          provider: llmMode,
+          model: llmResult.model,
+          latencyMs,
+          uiDirectives: (output.uiDirectives || []).map((d) => ({
+            type: d.type,
+            path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
+            tab: d.type === 'navigate' ? d.tab : undefined,
+            storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
+            productName: 'productName' in d ? d.productName : undefined
+          })),
+          actions: output.actions.map((a) => ({
+            type: a.type,
+            summary: a.summary,
+            storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
+          }))
+        }).catch(() => {});
 
         return NextResponse.json({
           ...output,
@@ -348,13 +410,16 @@ export async function POST(request: NextRequest) {
     }
 
     const fallbackOutput = runLocalCopilotFallback({
-      message: message || 'create a store',
+      message: message || '',
       stores,
       activeStoreSlug: body.activeStoreSlug,
+      currentPath: requestCurrentPath,
       draftState,
-      origin
+      origin,
+      isAdmin
     });
 
+    const latencyMs = Date.now() - requestStartMs;
     await recordAiUsageEvent({
       userEmail: session.email,
       storeSlug: body.activeStoreSlug,
@@ -366,15 +431,57 @@ export async function POST(request: NextRequest) {
       completionTokens: 0,
       totalTokens: 0,
       imageCount: 0,
-      latencyMs: Date.now() - requestStartMs
+      latencyMs
+    }).catch(() => {});
+
+    await recordAiChatLog({
+      userEmail: session.email,
+      currentPath: requestCurrentPath,
+      activeStoreSlug: body.activeStoreSlug,
+      eventType: llmFailureDetail ? 'server_error' : 'chat_turn',
+      status: llmFailureDetail ? 'fallback' : fallbackOutput.actions.length > 0 ? 'pending_confirm' : 'ok',
+      inputMode: audioAttachment ? 'voice' : 'text',
+      userMessage: message,
+      assistantReply: fallbackOutput.reply,
+      provider: 'built-in',
+      model: 'local-rules-v1',
+      latencyMs,
+      uiDirectives: (fallbackOutput.uiDirectives || []).map((d) => ({
+        type: d.type,
+        path: d.type === 'navigate' ? d.path : d.type === 'navigate_back' ? d.fallbackPath : undefined,
+        tab: d.type === 'navigate' ? d.tab : undefined,
+        storeSlug: 'storeSlug' in d ? d.storeSlug : undefined,
+        productName: 'productName' in d ? d.productName : undefined
+      })),
+      actions: fallbackOutput.actions.map((a) => ({
+        type: a.type,
+        summary: a.summary,
+        storeSlug: 'storeSlug' in a ? a.storeSlug : undefined
+      })),
+      errorMessage: llmFailureDetail,
+      debugDetail: llmFailureDetail
+        ? 'Primary LLM failed and auto-fell back to built-in rules'
+        : provider === 'built-in'
+        ? 'Seller chose built-in mode'
+        : 'No LLM API key active; used built-in rules'
     }).catch(() => {});
 
     return NextResponse.json(fallbackOutput);
   } catch (error) {
+    const errMessage = error instanceof Error ? error.message : 'Assistant request failed.';
     console.error('Seller copilot error:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Assistant request failed.' },
-      { status: 500 }
-    );
+    await recordAiChatLog({
+      userEmail: sessionEmail,
+      currentPath: requestCurrentPath,
+      activeStoreSlug: requestActiveStoreSlug,
+      eventType: 'server_error',
+      status: 'error',
+      inputMode: hadAudioAttachment ? 'voice' : 'text',
+      userMessage: requestMessage,
+      errorMessage: errMessage,
+      debugDetail: error instanceof Error ? error.stack?.slice(0, 600) : undefined,
+      latencyMs: Date.now() - requestStartMs
+    }).catch(() => {});
+    return NextResponse.json({ error: errMessage }, { status: 500 });
   }
 }

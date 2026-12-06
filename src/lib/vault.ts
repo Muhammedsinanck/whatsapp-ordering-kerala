@@ -21,7 +21,7 @@ function getVaultKey(): Buffer {
     .digest();
 }
 
-export function getVaultBlobPath(dataset: 'users' | 'stores' | 'ai-usage'): string {
+export function getVaultBlobPath(dataset: 'users' | 'stores' | 'ai-usage' | 'ai-chat-logs'): string {
   const tag = createHmac('sha256', getBaseSecret())
     .update(`kadalink-vault-path:v1:${dataset}`)
     .digest('hex')
