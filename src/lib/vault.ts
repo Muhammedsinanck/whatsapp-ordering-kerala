@@ -29,6 +29,12 @@ export function getVaultBlobPath(dataset: 'users' | 'stores' | 'orders' | 'ai-us
   return `kadalink-data/vault/${dataset}-${tag}.enc`;
 }
 
+export function hmacVaultDigest(domain: string, value: string): string {
+  return createHmac('sha256', getBaseSecret())
+    .update(`${domain}:${value}`)
+    .digest('base64url');
+}
+
 interface EncryptedEnvelope {
   v: 1;
   iv: string;

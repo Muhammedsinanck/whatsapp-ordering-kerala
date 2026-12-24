@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
+import { isSafeOAuthAuthorizeNext } from '@/lib/oauth21';
 
 // Initiates Google OAuth 2.0 flow
 export async function GET(request: NextRequest) {
@@ -27,7 +28,11 @@ export async function GET(request: NextRequest) {
   const requestedNext = searchParams.get('next') || '/';
   const isSafeDashboardStore = /^\/dashboard\?store=[a-zA-Z0-9_-]+$/.test(requestedNext);
   const safeNext =
-    ['/', '/onboarding', '/dashboard'].includes(requestedNext) || isSafeDashboardStore ? requestedNext : '/';
+    ['/', '/onboarding', '/dashboard'].includes(requestedNext) ||
+    isSafeDashboardStore ||
+    isSafeOAuthAuthorizeNext(requestedNext)
+      ? requestedNext
+      : '/';
 
   const state = randomBytes(32).toString('base64url');
   googleAuthUrl.searchParams.set('state', state);

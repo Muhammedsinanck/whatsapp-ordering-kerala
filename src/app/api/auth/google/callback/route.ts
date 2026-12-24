@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserByEmail, saveUser } from '@/lib/db';
 import { attachSession } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
+import { isSafeOAuthAuthorizeNext } from '@/lib/oauth21';
 
 // Handles redirect callback from Google OAuth 2.0
 export async function GET(request: NextRequest) {
@@ -89,18 +90,24 @@ export async function GET(request: NextRequest) {
       await saveUser(user);
     }
 
-    // 4. Respect intent: preserve /onboarding or /dashboard?store=<slug>; otherwise return to /admin (admins) or safeNext
+    // 4. Respect intent: preserve /oauth/authorize, /onboarding, or /dashboard?store=<slug>; otherwise return to /admin (admins) or safeNext
     const nextCookie = request.cookies.get('kadalink_oauth_next')?.value;
     const isSafeDashboardStore = Boolean(nextCookie && /^\/dashboard\?store=[a-zA-Z0-9_-]+$/.test(nextCookie));
+    const isOAuthConsent = isSafeOAuthAuthorizeNext(nextCookie);
     const safeNext =
-      nextCookie && (['/', '/onboarding', '/dashboard'].includes(nextCookie) || isSafeDashboardStore)
+      nextCookie && (['/', '/onboarding', '/dashboard'].includes(nextCookie) || isSafeDashboardStore || isOAuthConsent)
         ? nextCookie
         : '/';
-    const destination =
-      safeNext === '/onboarding' || isSafeDashboardStore ? safeNext : isOwnerAdmin ? '/admin' : safeNext;
-    const separator = destination.includes('?') ? '&' : '?';
+    const redirectUrl = isOAuthConsent
+      ? `${baseUrl}${safeNext}`
+      : (() => {
+          const destination =
+            safeNext === '/onboarding' || isSafeDashboardStore ? safeNext : isOwnerAdmin ? '/admin' : safeNext;
+          const separator = destination.includes('?') ? '&' : '?';
+          return `${baseUrl}${destination}${separator}auth=google_success`;
+        })();
 
-    const response = NextResponse.redirect(`${baseUrl}${destination}${separator}auth=google_success`);
+    const response = NextResponse.redirect(redirectUrl);
     response.cookies.delete('kadalink_oauth_state');
     response.cookies.delete('kadalink_oauth_next');
     return attachSession(response, user, proto === 'https', true);
