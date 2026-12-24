@@ -4,6 +4,8 @@ import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit
 import { SESSION_COOKIE, readSession } from '@/lib/session';
 import { sniffImageMime } from '@/lib/vault';
 import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
+import { isPostgresAvailable } from '@/lib/postgres';
+import { MAX_MEDIA_BYTES, saveMediaAsset } from '@/lib/media-db';
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -46,7 +48,21 @@ export async function POST(request: NextRequest) {
     const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-]/g, '_').slice(0, 48) || 'item';
     const filename = `uploads/products/${Date.now()}-${baseName}.${ext}`;
 
-    // 1. If Vercel Blob is healthy, upload to cloud (circuit breaker + timeout skip a suspended / slow store)
+    // 1. Primary: Neon Postgres media storage (returns permanent cached /api/media/<id> URL)
+    if (isPostgresAvailable() && buffer.length <= MAX_MEDIA_BYTES) {
+      try {
+        const asset = await saveMediaAsset({
+          ownerEmail: session.email,
+          buffer,
+          filename: `${baseName}.${ext}`
+        });
+        return NextResponse.json({ url: asset.path });
+      } catch (pgErr) {
+        console.warn('Postgres media save failed, trying fallback:', pgErr);
+      }
+    }
+
+    // 2. If Vercel Blob is healthy, upload to cloud (circuit breaker + timeout skip a suspended / slow store)
     if (isBlobAvailable()) {
       try {
         const blob = await withBlobTimeout(

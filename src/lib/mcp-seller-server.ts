@@ -19,6 +19,13 @@ import {
   withOrderWrite
 } from '@/lib/orders-db';
 import type { OAuthScope } from '@/lib/oauth21';
+import {
+  decodeBase64Image,
+  fetchExternalImageSafely,
+  issueMediaUploadToken,
+  saveMediaAsset
+} from '@/lib/media-db';
+import { generateProductImageBuffer } from '@/lib/product-image-gen';
 import { TEMPLATES } from '@/lib/templates';
 import { sanitizeImageUrl } from '@/lib/vault';
 import type { SupportedLanguage } from '@/lib/i18n';
@@ -140,7 +147,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
               unit: { type: 'string' },
               description: { type: 'string' },
               category: { type: 'string' },
-              imageUrl: { type: 'string' },
+              imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. You can also upload or generate photos later using upload_product_image, generate_product_image, or create_photo_upload_link.' },
               inStock: { type: 'boolean' }
             },
             required: ['name', 'price'],
@@ -223,7 +230,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
         unit: { type: 'string' },
         description: { type: 'string' },
         category: { type: 'string' },
-        imageUrl: { type: 'string' },
+        imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. You can also use upload_product_image, generate_product_image, or create_photo_upload_link.' },
         inStock: { type: 'boolean' }
       },
       required: ['storeSlug', 'name', 'price'],
@@ -247,7 +254,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
         unit: { type: 'string' },
         description: { type: 'string' },
         category: { type: 'string' },
-        imageUrl: { type: 'string' },
+        imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. Prefer upload_product_image or generate_product_image to host and attach directly.' },
         inStock: { type: 'boolean' }
       },
       required: ['storeSlug'],
@@ -303,6 +310,62 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
         status: { type: 'string', enum: ['pending', 'delivered', 'cancelled'] },
         sellerNote: { type: 'string' }
       },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: 'upload_product_image',
+    title: 'Upload & Attach Product Image',
+    description: 'Uploads and hosts an image permanently on KadaLink (/api/media/<id>) from either imageBase64 (raw or data URL) or a public https:// sourceImageUrl, and attaches it directly to an existing product (or store logo/banner) without creating duplicates.',
+    requiredScope: 'seller:write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string' },
+        productId: { type: 'string', description: 'Existing product ID (optional if productName is given or target is logo/banner).' },
+        productName: { type: 'string', description: 'Existing product name (case-insensitive match).' },
+        target: { type: 'string', enum: ['product', 'logo', 'banner'], description: 'Defaults to "product".' },
+        imageBase64: { type: 'string', description: 'Base64-encoded JPG/PNG/WebP/GIF image bytes or data:image/...;base64,... URL (max 4 MB).' },
+        sourceImageUrl: { type: 'string', description: 'Public https:// URL of an image to download, verify, host on KadaLink, and attach.' },
+        filename: { type: 'string', description: 'Optional original filename.' }
+      },
+      required: ['storeSlug'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: 'generate_product_image',
+    title: 'Generate & Attach Product Photo',
+    description: 'Generates a studio-quality product photo on KadaLink for an existing product, hosts it permanently at /api/media/<id>, and attaches it directly in place (no duplicates). Falls back with a 1-tap uploadUrl if image backends are busy.',
+    requiredScope: 'seller:write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string' },
+        productId: { type: 'string' },
+        productName: { type: 'string' },
+        customPrompt: { type: 'string', description: 'Optional art-direction description (e.g., color, border style, background).' }
+      },
+      required: ['storeSlug'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: 'create_photo_upload_link',
+    title: 'Create 1-Tap Photo Upload Link',
+    description: 'Creates a temporary 30-minute signed HTTPS upload page link for a store (optionally highlighting specific products). Best when the seller has generated images in ChatGPT viewer or photos on their device to attach directly.',
+    requiredScope: 'seller:write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string' },
+        productIds: { type: 'array', items: { type: 'string' } },
+        productNames: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['storeSlug'],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
@@ -846,6 +909,241 @@ async function executeTool(
       });
     }
 
+    case 'upload_product_image': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      if (!slug) return toolError('storeSlug is required.');
+      const target =
+        args.target === 'logo' || args.target === 'banner' ? args.target : 'product';
+      const productId = typeof args.productId === 'string' ? args.productId : undefined;
+      const productName = typeof args.productName === 'string' ? args.productName : undefined;
+      if (target === 'product' && !productId && !productName) {
+        return toolError('Provide productId or productName (or set target to "logo" or "banner").');
+      }
+
+      const imageBase64 = typeof args.imageBase64 === 'string' ? args.imageBase64.trim() : '';
+      const sourceImageUrl = typeof args.sourceImageUrl === 'string' ? args.sourceImageUrl.trim() : '';
+      if (!imageBase64 && !sourceImageUrl) {
+        return toolError('Provide either imageBase64 or sourceImageUrl.');
+      }
+
+      let buffer: Buffer;
+      if (imageBase64) {
+        const decoded = decodeBase64Image(imageBase64);
+        if (!decoded) {
+          return toolError('imageBase64 is invalid or exceeds the 4 MB limit.');
+        }
+        buffer = decoded;
+      } else {
+        try {
+          buffer = await fetchExternalImageSafely(sourceImageUrl);
+        } catch (err) {
+          return toolError(err instanceof Error ? err.message : 'Could not fetch sourceImageUrl.');
+        }
+      }
+
+      const filename = typeof args.filename === 'string' ? args.filename.trim() : undefined;
+
+      return await withStoreWrite(async () => {
+        const store = await getStoreBySlug(slug);
+        if (!store || store.closed || !canManageStore(store, auth)) {
+          return toolError(`Store "${slug}" was not found in your account.`);
+        }
+
+        let targetProductIdx = -1;
+        if (target === 'product') {
+          targetProductIdx = findProductIndex(store.products, productId, productName);
+          if (targetProductIdx < 0) {
+            return toolError('Product not found in this store.');
+          }
+        }
+
+        let asset;
+        try {
+          asset = await saveMediaAsset({
+            ownerEmail: store.ownerEmail,
+            buffer,
+            filename: filename || (target === 'product' ? store.products[targetProductIdx].name : target)
+          });
+        } catch (err) {
+          return toolError(err instanceof Error ? err.message : 'Could not save image.');
+        }
+
+        const absoluteUrl = `${origin}${asset.path}`;
+
+        if (target === 'logo') {
+          await saveStore({ ...store, logoUrl: asset.path });
+          return toolSuccess({
+            mediaId: asset.id,
+            imageUrl: absoluteUrl,
+            relativeUrl: asset.path,
+            mimeType: asset.mimeType,
+            bytes: asset.byteSize,
+            attachedTo: { type: 'logo', storeSlug: store.slug }
+          });
+        }
+        if (target === 'banner') {
+          await saveStore({ ...store, bannerUrl: asset.path });
+          return toolSuccess({
+            mediaId: asset.id,
+            imageUrl: absoluteUrl,
+            relativeUrl: asset.path,
+            mimeType: asset.mimeType,
+            bytes: asset.byteSize,
+            attachedTo: { type: 'banner', storeSlug: store.slug }
+          });
+        }
+
+        const nextProducts = [...store.products];
+        nextProducts[targetProductIdx] = {
+          ...nextProducts[targetProductIdx],
+          imageUrl: asset.path
+        };
+        await saveStore({ ...store, products: nextProducts });
+        return toolSuccess({
+          mediaId: asset.id,
+          imageUrl: absoluteUrl,
+          relativeUrl: asset.path,
+          mimeType: asset.mimeType,
+          bytes: asset.byteSize,
+          attachedTo: {
+            type: 'product',
+            storeSlug: store.slug,
+            productId: nextProducts[targetProductIdx].id,
+            productName: nextProducts[targetProductIdx].name
+          }
+        });
+      });
+    }
+
+    case 'generate_product_image': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      const productId = typeof args.productId === 'string' ? args.productId : undefined;
+      const productName = typeof args.productName === 'string' ? args.productName : undefined;
+      const customPrompt = typeof args.customPrompt === 'string' ? args.customPrompt.trim() : undefined;
+      if (!slug || (!productId && !productName)) {
+        return toolError('storeSlug and either productId or productName are required.');
+      }
+
+      const initialStore = await getStoreBySlug(slug);
+      if (!initialStore || initialStore.closed || !canManageStore(initialStore, auth)) {
+        return toolError(`Store "${slug}" was not found in your account.`);
+      }
+      const initialIdx = findProductIndex(initialStore.products, productId, productName);
+      if (initialIdx < 0) {
+        return toolError('Product not found in this store.');
+      }
+      const targetProduct = initialStore.products[initialIdx];
+
+      const generated = await generateProductImageBuffer({
+        productName: targetProduct.name,
+        storeName: initialStore.name,
+        category: targetProduct.category,
+        description: targetProduct.description,
+        customPrompt
+      });
+
+      if (!generated) {
+        const { token, expiresAt } = issueMediaUploadToken({
+          email: auth.email,
+          role: auth.role,
+          storeSlug: initialStore.slug,
+          productIds: [targetProduct.id]
+        });
+        return toolSuccess({
+          generated: false,
+          message:
+            'AI image generation backends are currently busy or rate-limited. Share this 1-tap upload link with the seller to upload/drop a photo directly to this product.',
+          uploadUrl: `${origin}/mcp-upload?token=${encodeURIComponent(token)}`,
+          expiresAt,
+          productId: targetProduct.id,
+          productName: targetProduct.name
+        });
+      }
+
+      return await withStoreWrite(async () => {
+        const store = await getStoreBySlug(slug);
+        if (!store || store.closed || !canManageStore(store, auth)) {
+          return toolError(`Store "${slug}" was not found in your account.`);
+        }
+        const idx = findProductIndex(store.products, targetProduct.id, targetProduct.name);
+        if (idx < 0) {
+          return toolError('Product no longer exists in this store.');
+        }
+
+        const asset = await saveMediaAsset({
+          ownerEmail: store.ownerEmail,
+          buffer: generated.buffer,
+          filename: `${store.products[idx].name}.webp`
+        });
+
+        const nextProducts = [...store.products];
+        nextProducts[idx] = { ...nextProducts[idx], imageUrl: asset.path };
+        await saveStore({ ...store, products: nextProducts });
+
+        return toolSuccess({
+          generated: true,
+          mediaId: asset.id,
+          imageUrl: `${origin}${asset.path}`,
+          relativeUrl: asset.path,
+          model: generated.model,
+          qualityTier: generated.qualityTier,
+          product: nextProducts[idx]
+        });
+      });
+    }
+
+    case 'create_photo_upload_link': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      if (!slug) return toolError('storeSlug is required.');
+      const store = await getStoreBySlug(slug);
+      if (!store || store.closed || !canManageStore(store, auth)) {
+        return toolError(`Store "${slug}" was not found in your account.`);
+      }
+
+      const matchedIds: string[] = [];
+      const rawIds = Array.isArray(args.productIds) ? args.productIds : [];
+      const rawNames = Array.isArray(args.productNames) ? args.productNames : [];
+
+      for (const id of rawIds) {
+        if (typeof id === 'string') {
+          const idx = findProductIndex(store.products, id);
+          if (idx >= 0 && !matchedIds.includes(store.products[idx].id)) {
+            matchedIds.push(store.products[idx].id);
+          }
+        }
+      }
+      for (const name of rawNames) {
+        if (typeof name === 'string') {
+          const idx = findProductIndex(store.products, undefined, name);
+          if (idx >= 0 && !matchedIds.includes(store.products[idx].id)) {
+            matchedIds.push(store.products[idx].id);
+          }
+        }
+      }
+
+      const { token, expiresAt } = issueMediaUploadToken({
+        email: auth.email,
+        role: auth.role,
+        storeSlug: store.slug,
+        productIds: matchedIds
+      });
+
+      const selectedProducts = matchedIds.length > 0
+        ? store.products.filter((p) => matchedIds.includes(p.id))
+        : store.products;
+
+      return toolSuccess({
+        storeSlug: store.slug,
+        uploadUrl: `${origin}/mcp-upload?token=${encodeURIComponent(token)}`,
+        expiresAt,
+        products: selectedProducts.map((p) => ({
+          id: p.id,
+          name: p.name,
+          hasPhoto: Boolean(p.imageUrl)
+        }))
+      });
+    }
+
     case 'get_store_share_links': {
       const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
       if (!slug) return toolError('storeSlug is required.');
@@ -932,7 +1230,7 @@ export async function handleMcpJsonRpc(
             },
             serverInfo: MCP_SERVER_INFO,
             instructions:
-              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, delivery settings, share links, and incoming orders.'
+              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, delivery settings, share links, and incoming orders. To attach product images without duplicates, use upload_product_image (imageBase64 or https sourceImageUrl), generate_product_image (auto-generates & attaches a studio photo), or create_photo_upload_link (1-tap signed upload page for photos generated in ChatGPT viewer or stored on device).'
           }
         }
       };

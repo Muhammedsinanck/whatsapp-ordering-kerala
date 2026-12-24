@@ -81,6 +81,19 @@ export async function ensureKadalinkSchema(): Promise<void> {
     await sql(`CREATE INDEX IF NOT EXISTS idx_kadalink_orders_owner_lower ON kadalink_orders (LOWER(owner_email))`);
     await sql(`CREATE INDEX IF NOT EXISTS idx_kadalink_orders_store_lower ON kadalink_orders (LOWER(store_slug))`);
 
+    await sql(`
+      CREATE TABLE IF NOT EXISTS kadalink_media (
+        id TEXT PRIMARY KEY,
+        owner_email TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        data BYTEA NOT NULL,
+        byte_size INTEGER NOT NULL,
+        filename TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await sql(`CREATE INDEX IF NOT EXISTS idx_kadalink_media_owner_lower ON kadalink_media (LOWER(owner_email))`);
+
     schemaReadyForUrl = url;
   })().catch((err) => {
     schemaPromise = null;

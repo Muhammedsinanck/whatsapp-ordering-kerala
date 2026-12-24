@@ -90,7 +90,7 @@ export function decryptVaultPayload<T>(raw: string): T | null {
 }
 
 const SAFE_IMAGE_URL_RE =
-  /^(?:https:\/\/[^\s"'<>]+|\/(?:images|uploads)\/[a-zA-Z0-9._\-\/]+|data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+)$/;
+  /^(?:https:\/\/[^\s"'<>]+|\/api\/media\/[a-zA-Z0-9_-]+|\/(?:images|uploads)\/[a-zA-Z0-9._\-\/]+|data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+)$/;
 
 export function sanitizeImageUrl(value: unknown, fallback = ''): string {
   if (typeof value !== 'string') return fallback;

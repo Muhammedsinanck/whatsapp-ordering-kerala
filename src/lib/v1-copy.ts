@@ -1466,3 +1466,78 @@ export const OAUTH_COPY = defineCopy({
     backHome: 'العودة للرئيسية'
   }
 });
+
+export const MCP_UPLOAD_COPY = defineCopy({
+  en: {
+    title: 'Upload Product Photos',
+    subtitle: 'Drop or pick photos from your device. Each image saves straight to your live store.',
+    storeLabel: 'Store',
+    requestedHeading: 'Requested items',
+    otherHeading: 'Other products',
+    uploadBtn: 'Upload Photo',
+    replaceBtn: 'Replace Photo',
+    uploadingBtn: 'Uploading...',
+    savedBadge: 'Saved',
+    noPhoto: 'No photo yet',
+    viewLiveStore: 'View Live Store',
+    invalidTitle: 'Upload Link Expired or Invalid',
+    invalidDesc: 'Ask your AI assistant (ChatGPT or Claude) to generate a fresh photo upload link for your store.',
+    backHome: 'Back to Home',
+    uploadFailed: 'Could not upload this photo. Please choose a JPG, PNG, WebP, or GIF under 4 MB.',
+    linkExpires: 'This secure link works for your store only and expires automatically.'
+  },
+  ml: {
+    title: 'ഉൽപ്പന്ന ഫോട്ടോകൾ അപ്‌ലോഡ് ചെയ്യുക',
+    subtitle: 'നിങ്ങളുടെ ഫോണിൽ നിന്നോ കമ്പ്യൂട്ടറിൽ നിന്നോ ഫോട്ടോ തിരഞ്ഞെടുക്കൂ. ഉടൻ തന്നെ ലൈവ് സ്റ്റോറിൽ ചേർക്കും.',
+    storeLabel: 'സ്റ്റോർ',
+    requestedHeading: 'ആവശ്യപ്പെട്ട ഉൽപ്പന്നങ്ങൾ',
+    otherHeading: 'മറ്റു ഉൽപ്പന്നങ്ങൾ',
+    uploadBtn: 'ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യുക',
+    replaceBtn: 'ഫോട്ടോ മാറ്റുക',
+    uploadingBtn: 'അപ്‌ലോഡ് ചെയ്യുന്നു...',
+    savedBadge: 'സേവ് ചെയ്തു',
+    noPhoto: 'ഫോട്ടോ ഇല്ല',
+    viewLiveStore: 'ലൈവ് സ്റ്റോർ കാണുക',
+    invalidTitle: 'ലിങ്ക് കാലഹരണപ്പെട്ടു അല്ലെങ്കിൽ അസാധുവാണ്',
+    invalidDesc: 'പുതിയ ഫോട്ടോ അപ്‌ലോഡ് ലിങ്കിനായി ChatGPT അല്ലെങ്കിൽ Claude-നോട് ചോദിക്കുക.',
+    backHome: 'ഹോം പേജിലേക്ക്',
+    uploadFailed: 'ഫോട്ടോ അപ്‌ലോഡ് ചെയ്യാനായില്ല. 4 MB-യിൽ താഴെയുള്ള JPG, PNG, WebP, അല്ലെങ്കിൽ GIF തിരഞ്ഞെടുക്കുക.',
+    linkExpires: 'ഈ സുരക്ഷിത ലിങ്ക് നിങ്ങളുടെ സ്റ്റോറിന് മാത്രമുള്ളതാണ്; സ്വയമേവ കാലഹരണപ്പെടും.'
+  },
+  hi: {
+    title: 'प्रोडक्ट फोटो अपलोड करें',
+    subtitle: 'अपने डिवाइस से फोटो चुनें। हर फोटो सीधे आपके लाइव स्टोर में सेव होगी।',
+    storeLabel: 'स्टोर',
+    requestedHeading: 'चुने गए प्रोडक्ट्स',
+    otherHeading: 'अन्य प्रोडक्ट्स',
+    uploadBtn: 'फोटो अपलोड करें',
+    replaceBtn: 'फोटो बदलें',
+    uploadingBtn: 'अपलोड हो रहा है...',
+    savedBadge: 'सेव हो गया',
+    noPhoto: 'अभी फोटो नहीं है',
+    viewLiveStore: 'लाइव स्टोर देखें',
+    invalidTitle: 'अपलोड लिंक अमान्य या समाप्त हो गया है',
+    invalidDesc: 'नए फोटो अपलोड लिंक के लिए ChatGPT या Claude से पूछें।',
+    backHome: 'होम पर लौटें',
+    uploadFailed: 'फोटो अपलोड नहीं हो सकी। कृपया 4 MB से कम का JPG, PNG, WebP या GIF चुनें।',
+    linkExpires: 'यह सुरक्षित लिंक केवल आपके स्टोर के लिए है और अपने-आप समाप्त हो जाएगा।'
+  },
+  ar: {
+    title: 'رفع صور المنتجات',
+    subtitle: 'اختر صوراً من جهازك. تُحفظ كل صورة مباشرة في متجرك المباشر.',
+    storeLabel: 'المتجر',
+    requestedHeading: 'المنتجات المطلوبة',
+    otherHeading: 'منتجات أخرى',
+    uploadBtn: 'رفع صورة',
+    replaceBtn: 'استبدال الصورة',
+    uploadingBtn: 'جارٍ الرفع...',
+    savedBadge: 'تم الحفظ',
+    noPhoto: 'لا توجد صورة بعد',
+    viewLiveStore: 'عرض المتجر المباشر',
+    invalidTitle: 'رابط الرفع غير صالح أو منتهي الصلاحية',
+    invalidDesc: 'اطلب من المساعد الذكي (ChatGPT أو Claude) إنشاء رابط رفع جديد لمتجرك.',
+    backHome: 'العودة للرئيسية',
+    uploadFailed: 'تعذر رفع الصورة. اختر ملف JPG أو PNG أو WebP أو GIF أقل من 4 ميجابايت.',
+    linkExpires: 'هذا الرابط الآمن مخصص لمتجرك فقط وتنتهي صلاحيته تلقائياً.'
+  }
+});

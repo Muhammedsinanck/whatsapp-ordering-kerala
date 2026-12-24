@@ -146,7 +146,9 @@ test('OAuth 2.1 metadata, DCR, redirect URI checks, PKCE S256, and safe next all
 test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation', async () => {
   const tmpDir = makeTempDataDir();
   const prevDir = process.env.KADALINK_DATA_DIR;
+  const prevSecret = process.env.KADALINK_SESSION_SECRET;
   process.env.KADALINK_DATA_DIR = tmpDir;
+  process.env.KADALINK_SESSION_SECRET = 'test-mcp-secret-0123456789abcdef';
 
   try {
     const mcp = loadTs('src/lib/mcp-seller-server.ts', { fresh: true });
@@ -193,7 +195,7 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.deepEqual(promptsList.response.result, { prompts: [] });
 
     const toolList = await mcp.handleMcpJsonRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, sellerA);
-    assert.equal(toolList.response.result.tools.length, 12);
+    assert.equal(toolList.response.result.tools.length, 15);
     for (const t of toolList.response.result.tools) {
       assert.ok(t.annotations);
       assert.equal(typeof t.annotations.readOnlyHint, 'boolean');
@@ -361,7 +363,105 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.equal(updatedOrder.response.result.structuredContent.order.status, 'delivered');
     assert.equal(updatedOrder.response.result.structuredContent.order.sellerNote, 'Handed over');
 
-    // 6. Share links
+    // 6. Media upload, upload link token, SSRF guard & share links
+    const mediaDb = loadTs('src/lib/media-db.ts', { fresh: true });
+    const vault = loadTs('src/lib/vault.ts', { fresh: true });
+    assert.equal(vault.sanitizeImageUrl('/api/media/med_abc123_def456'), '/api/media/med_abc123_def456');
+
+    // Valid 1x1 PNG
+    const tinyPngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const uploaded = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 150,
+        method: 'tools/call',
+        params: {
+          name: 'upload_product_image',
+          arguments: {
+            storeSlug: slug,
+            productName: 'Chocolate Cake',
+            imageBase64: `data:image/png;base64,${tinyPngB64}`
+          }
+        }
+      },
+      sellerA
+    );
+    assert.equal(uploaded.response.result.isError, false);
+    const mediaId = uploaded.response.result.structuredContent.mediaId;
+    assert.ok(mediaId.startsWith('med_'));
+    assert.equal(
+      uploaded.response.result.structuredContent.imageUrl,
+      `https://karadalink.vercel.app/api/media/${mediaId}`
+    );
+    const storedAsset = await mediaDb.getMediaAsset(mediaId);
+    assert.ok(storedAsset);
+    assert.equal(storedAsset.mimeType, 'image/png');
+
+    // Product list count unchanged (no duplicate created)
+    const storeCheck = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 151, method: 'tools/call', params: { name: 'get_store', arguments: { storeSlug: slug } } },
+      sellerA
+    );
+    assert.equal(storeCheck.response.result.structuredContent.store.products.length, 1);
+    assert.equal(
+      storeCheck.response.result.structuredContent.store.products[0].imageUrl,
+      `/api/media/${mediaId}`
+    );
+
+    // Invalid base64 & SSRF private URL rejected
+    const badB64 = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 152,
+        method: 'tools/call',
+        params: {
+          name: 'upload_product_image',
+          arguments: { storeSlug: slug, productName: 'Chocolate Cake', imageBase64: 'not-an-image!!!' }
+        }
+      },
+      sellerA
+    );
+    assert.equal(badB64.response.result.isError, true);
+
+    const ssrfTry = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 153,
+        method: 'tools/call',
+        params: {
+          name: 'upload_product_image',
+          arguments: { storeSlug: slug, productName: 'Chocolate Cake', sourceImageUrl: 'http://127.0.0.1:8080/secret.png' }
+        }
+      },
+      sellerA
+    );
+    assert.equal(ssrfTry.response.result.isError, true);
+
+    // create_photo_upload_link token round-trip & tamper rejection
+    const uploadLinkRes = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 154,
+        method: 'tools/call',
+        params: {
+          name: 'create_photo_upload_link',
+          arguments: { storeSlug: slug, productNames: ['Chocolate Cake'] }
+        }
+      },
+      sellerA
+    );
+    assert.equal(uploadLinkRes.response.result.isError, false);
+    const linkUrl = new URL(uploadLinkRes.response.result.structuredContent.uploadUrl);
+    const uploadToken = linkUrl.searchParams.get('token');
+    const verifiedToken = mediaDb.verifyMediaUploadToken(uploadToken);
+    assert.ok(verifiedToken);
+    assert.equal(verifiedToken.storeSlug, slug);
+    const tampered =
+      uploadToken.slice(0, 12) + (uploadToken[12] === 'A' ? 'B' : 'A') + uploadToken.slice(13);
+    assert.equal(mediaDb.verifyMediaUploadToken(tampered), null);
+
+    // Share links
     const share = await mcp.handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 16, method: 'tools/call', params: { name: 'get_store_share_links', arguments: { storeSlug: slug } } },
       sellerA
@@ -391,6 +491,8 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
   } finally {
     if (prevDir === undefined) delete process.env.KADALINK_DATA_DIR;
     else process.env.KADALINK_DATA_DIR = prevDir;
+    if (prevSecret === undefined) delete process.env.KADALINK_SESSION_SECRET;
+    else process.env.KADALINK_SESSION_SECRET = prevSecret;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
