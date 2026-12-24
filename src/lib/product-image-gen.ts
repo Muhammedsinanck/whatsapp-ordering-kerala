@@ -184,28 +184,46 @@ async function tryHfRouter(hfToken: string, prompt: string, negative: string): P
   return null;
 }
 
-async function trySpace(backend: HfSpaceBackend, prompt: string, negative: string, hfToken?: string): Promise<GeneratedProductImage | null> {
+const spaceCooldownUntil = new Map<string, number>();
+let spaceRotation = 0;
+
+async function trySpace(
+  backend: HfSpaceBackend,
+  prompt: string,
+  negative: string,
+  hfToken?: string
+): Promise<GeneratedProductImage | null> {
   const baseUrl = `https://${backend.host}.hf.space`;
   const authHeaders: Record<string, string> = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
   try {
     const submitRes = await fetch(`${baseUrl}/gradio_api/call/${backend.endpoint}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders },
-      signal: AbortSignal.timeout(9_000),
+      signal: AbortSignal.timeout(8_000),
       body: JSON.stringify({ data: backend.buildArgs(prompt, negative) })
     });
-    if (!submitRes.ok) return null;
+    if (!submitRes.ok) {
+      spaceCooldownUntil.set(backend.id, Date.now() + 3 * 60 * 1000);
+      return null;
+    }
     const { event_id } = (await submitRes.json()) as { event_id?: string };
-    if (!event_id) return null;
+    if (!event_id) {
+      spaceCooldownUntil.set(backend.id, Date.now() + 3 * 60 * 1000);
+      return null;
+    }
 
     const sseRes = await fetch(
       `${baseUrl}/gradio_api/call/${backend.endpoint}/${encodeURIComponent(event_id)}`,
-      { headers: authHeaders, signal: AbortSignal.timeout(20_000) }
+      { headers: authHeaders, signal: AbortSignal.timeout(18_000) }
     );
-    if (!sseRes.ok) return null;
+    if (!sseRes.ok) {
+      spaceCooldownUntil.set(backend.id, Date.now() + 3 * 60 * 1000);
+      return null;
+    }
     const sseText = await sseRes.text();
 
     let fileUrl = '';
+    let failed = false;
     for (const block of sseText.split('\n\n')) {
       let eventName = '';
       let dataLine = '';
@@ -213,7 +231,9 @@ async function trySpace(backend: HfSpaceBackend, prompt: string, negative: strin
         if (line.startsWith('event:')) eventName = line.slice(6).trim();
         else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
       }
-      if (eventName === 'complete' && dataLine) {
+      if (eventName === 'error') {
+        failed = true;
+      } else if (eventName === 'complete' && dataLine) {
         const parsed = JSON.parse(dataLine) as unknown;
         const extractUrl = (node: unknown): string => {
           if (!node || typeof node !== 'object') return '';
@@ -233,27 +253,54 @@ async function trySpace(backend: HfSpaceBackend, prompt: string, negative: strin
         fileUrl = extractUrl(parsed);
       }
     }
-    if (!fileUrl) return null;
+    if (failed || !fileUrl) {
+      spaceCooldownUntil.set(backend.id, Date.now() + 3 * 60 * 1000);
+      return null;
+    }
     const imgRes = await fetch(fileUrl, { cache: 'no-store', signal: AbortSignal.timeout(12_000) });
-    if (!imgRes.ok) return null;
+    if (!imgRes.ok) {
+      spaceCooldownUntil.set(backend.id, Date.now() + 90_000);
+      return null;
+    }
     const verified = toVerifiedBuffer(await imgRes.arrayBuffer());
     if (verified) return { ...verified, model: `hf-space-${backend.id}`, qualityTier: 'studio' };
   } catch {
-    // Try next backend
+    spaceCooldownUntil.set(backend.id, Date.now() + 90_000);
   }
   return null;
 }
 
-async function tryPollinationsDraft(prompt: string): Promise<GeneratedProductImage | null> {
-  try {
-    const seed = Math.floor(Math.random() * 1_000_000);
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(18_000) });
-    if (!res.ok) return null;
-    const verified = toVerifiedBuffer(await res.arrayBuffer());
-    if (verified) return { ...verified, model: 'pollinations-draft', qualityTier: 'draft' };
-  } catch {
-    // Ignore
+async function tryPollinationsDraft(prompt: string, negativePrompt: string): Promise<GeneratedProductImage | null> {
+  const encodedPrompt = encodeURIComponent(prompt);
+  const encodedNeg = encodeURIComponent(negativePrompt);
+  const models = ['flux', 'turbo'];
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const seed = Math.floor(Math.random() * 900_000) + 100_000;
+        const url =
+          `https://image.pollinations.ai/prompt/${encodedPrompt}` +
+          `?width=1024&height=1024&model=${encodeURIComponent(model)}&enhance=false&nofeed=true&negative_prompt=${encodedNeg}&seed=${seed}&nologo=true`;
+        const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(16_000) });
+        if (res.ok) {
+          const verified = toVerifiedBuffer(await res.arrayBuffer());
+          if (verified) return { ...verified, model: `pollinations-${model}`, qualityTier: 'draft' };
+        }
+        if (res.status === 402 || res.status === 429) {
+          const errText = await res.text().catch(() => '');
+          const retrySec = parseRetryAfterSeconds(res.headers.get('retry-after'), errText);
+          if (attempt === 0 && retrySec > 0 && retrySec <= 12) {
+            await new Promise((r) => setTimeout(r, retrySec * 1000 + 400));
+            continue;
+          }
+          break;
+        }
+        if (![502, 503, 504].includes(res.status)) break;
+      } catch {
+        break;
+      }
+    }
   }
   return null;
 }
@@ -301,9 +348,19 @@ export async function generateProductImageBuffer(input: {
     const res = await tryHfRouter(hfToken, prompt, negativePrompt);
     if (res) return res;
   }
-  for (const backend of HF_SOTA_SPACE_BACKENDS.slice(0, 2)) {
+
+  // Rotate round-robin across ALL 5 HuggingFace SOTA Spaces, skipping cooled-down ones
+  const start = spaceRotation++;
+  const totalSpaces = HF_SOTA_SPACE_BACKENDS.length;
+  const maxAttempts = Math.min(3, totalSpaces);
+  let attempted = 0;
+  for (let i = 0; i < totalSpaces && attempted < maxAttempts; i++) {
+    const backend = HF_SOTA_SPACE_BACKENDS[(start + i) % totalSpaces];
+    if (Date.now() < (spaceCooldownUntil.get(backend.id) || 0)) continue;
+    attempted += 1;
     const res = await trySpace(backend, prompt, negativePrompt, hfToken || undefined);
     if (res) return res;
   }
-  return await tryPollinationsDraft(prompt);
+
+  return await tryPollinationsDraft(prompt, negativePrompt);
 }
