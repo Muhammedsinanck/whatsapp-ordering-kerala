@@ -3,6 +3,7 @@ import { put } from '@vercel/blob';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
 import { sniffImageMime } from '@/lib/vault';
+import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -45,17 +46,21 @@ export async function POST(request: NextRequest) {
     const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-]/g, '_').slice(0, 48) || 'item';
     const filename = `uploads/products/${Date.now()}-${baseName}.${ext}`;
 
-    // 1. If Vercel Blob credentials exist, upload to cloud
-    if (!process.env.KADALINK_DATA_DIR && process.env.BLOB_READ_WRITE_TOKEN) {
+    // 1. If Vercel Blob is healthy, upload to cloud (circuit breaker + timeout skip a suspended / slow store)
+    if (isBlobAvailable()) {
       try {
-        const blob = await put(filename, buffer, {
-          access: 'public',
-          contentType: verifiedMime,
-          addRandomSuffix: true
-        });
+        const blob = await withBlobTimeout(
+          put(filename, buffer, {
+            access: 'public',
+            contentType: verifiedMime,
+            addRandomSuffix: true
+          }),
+          'photo upload',
+          BLOB_WRITE_TIMEOUT_MS * 2
+        );
         return NextResponse.json({ url: blob.url });
       } catch (blobErr) {
-        console.warn('Vercel Blob upload failed, falling back to data URL:', blobErr);
+        reportBlobFailure('photo upload', blobErr);
       }
     }
 

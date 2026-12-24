@@ -24,13 +24,21 @@ export default function GoogleSignInModal({ isOpen, onClose, nextPath = '/' }: P
       <section aria-label={t.sellerLogin} role="dialog" aria-modal="true" className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-xl border border-slate-200">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-bold text-slate-900">{t.sellerLogin}</h2>
-          <button type="button" onClick={onClose} className="min-h-11 px-3 text-sm text-slate-500 hover:text-slate-800 font-semibold cursor-pointer">
+          <button
+            type="button"
+            data-ai-target="btn-signin-modal-close"
+            data-ai-action="Close Google sign-in modal"
+            onClick={onClose}
+            className="min-h-11 px-3 text-sm text-slate-500 hover:text-slate-800 font-semibold cursor-pointer"
+          >
             ✕
           </button>
         </div>
         <p className="text-xs text-slate-600 leading-relaxed">{d.ownerLoginSub}</p>
         <Link
           href={`/api/auth/google?next=${encodeURIComponent(nextPath)}`}
+          data-ai-target="link-google-signin"
+          data-ai-action="Sign in with Google account"
           className="flex items-center justify-center gap-2.5 rounded-xl border-2 border-slate-200 hover:border-emerald-600 bg-white hover:bg-slate-50 p-3 text-center font-bold text-xs text-slate-800 shadow-xs hover:shadow-sm transition-all"
         >
           <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">

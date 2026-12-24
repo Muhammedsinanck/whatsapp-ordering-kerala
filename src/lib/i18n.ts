@@ -316,53 +316,146 @@ export const TRANSLATIONS = {
 
 export const DEFAULT_LANGUAGE: SupportedLanguage = 'en';
 
-export function getClientLanguage(): SupportedLanguage {
-  if (typeof window === 'undefined') return DEFAULT_LANGUAGE;
+export type LocalizedDict<T> = Record<SupportedLanguage, T>;
+
+/** Compile-time verified localized dictionary requiring all SupportedLanguage keys. */
+export function defineCopy<T>(dict: LocalizedDict<T>): LocalizedDict<T> {
+  return dict;
+}
+
+export function isSupportedLanguage(value: unknown): value is SupportedLanguage {
+  return LANGUAGES.some((l) => l.code === value);
+}
+
+/** Interpolates `{var}` placeholders safely in any language's word order. */
+export function formatCopy(template: string, vars?: Record<string, string | number>): string {
+  if (!vars) return template;
+  return template.replace(/\{(\w+)\}/g, (_, key) =>
+    key in vars ? String(vars[key]) : `{${key}}`
+  );
+}
+
+export function syncDocumentLanguage(lang: SupportedLanguage): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+}
+
+export function getSavedClientLanguage(): SupportedLanguage | null {
+  if (typeof window === 'undefined') return null;
   try {
-    const saved = localStorage.getItem('kadalink_lang') as SupportedLanguage;
-    if (saved && (saved === 'en' || saved === 'ml' || saved === 'hi' || saved === 'ar')) {
+    const saved = localStorage.getItem('kadalink_lang');
+    if (isSupportedLanguage(saved)) {
       return saved;
     }
   } catch {}
+  return null;
+}
+
+export function getClientLanguage(): SupportedLanguage {
+  return getSavedClientLanguage() ?? DEFAULT_LANGUAGE;
+}
+
+import { useEffect, useSyncExternalStore } from 'react';
+
+let currentClientLang: SupportedLanguage = DEFAULT_LANGUAGE;
+let clientLangInitialized = false;
+const languageListeners = new Set<() => void>();
+
+function notifyLanguageListeners(): void {
+  for (const listener of Array.from(languageListeners)) {
+    listener();
+  }
+}
+
+function getLanguageClientSnapshot(): SupportedLanguage {
+  if (!clientLangInitialized && typeof window !== 'undefined') {
+    currentClientLang = getClientLanguage();
+    clientLangInitialized = true;
+    syncDocumentLanguage(currentClientLang);
+  }
+  return currentClientLang;
+}
+
+function getLanguageServerSnapshot(): SupportedLanguage {
   return DEFAULT_LANGUAGE;
+}
+
+export function subscribeClientLanguage(listener: () => void): () => void {
+  languageListeners.add(listener);
+  if (typeof window === 'undefined') {
+    return () => {
+      languageListeners.delete(listener);
+    };
+  }
+
+  const handleLangChange = (e: Event) => {
+    const customEvent = e as CustomEvent<SupportedLanguage>;
+    const resolved = isSupportedLanguage(customEvent.detail)
+      ? customEvent.detail
+      : getClientLanguage();
+    if (!clientLangInitialized || currentClientLang !== resolved) {
+      currentClientLang = resolved;
+      clientLangInitialized = true;
+      syncDocumentLanguage(resolved);
+      listener();
+    }
+  };
+
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key !== 'kadalink_lang') return;
+    const resolved = isSupportedLanguage(e.newValue) ? e.newValue : DEFAULT_LANGUAGE;
+    if (!clientLangInitialized || currentClientLang !== resolved) {
+      currentClientLang = resolved;
+      clientLangInitialized = true;
+      syncDocumentLanguage(resolved);
+      listener();
+    }
+  };
+
+  window.addEventListener('language-change', handleLangChange);
+  window.addEventListener('storage', handleStorage);
+  return () => {
+    languageListeners.delete(listener);
+    window.removeEventListener('language-change', handleLangChange);
+    window.removeEventListener('storage', handleStorage);
+  };
 }
 
 export function setClientLanguage(lang: SupportedLanguage): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem('kadalink_lang', lang);
+  } catch {}
+  currentClientLang = lang;
+  clientLangInitialized = true;
+  syncDocumentLanguage(lang);
+  notifyLanguageListeners();
+  try {
     window.dispatchEvent(new CustomEvent('language-change', { detail: lang }));
   } catch {}
 }
 
-import { useState, useEffect } from 'react';
-
 export function useLanguage() {
-  const [lang, setLang] = useState<SupportedLanguage>('en');
+  const lang = useSyncExternalStore(
+    subscribeClientLanguage,
+    getLanguageClientSnapshot,
+    getLanguageServerSnapshot
+  );
 
   useEffect(() => {
-    setLang(getClientLanguage());
-
-    const handleLangChange = (e: Event) => {
-      const customEvent = e as CustomEvent<SupportedLanguage>;
-      if (customEvent.detail) {
-        setLang(customEvent.detail);
-      } else {
-        setLang(getClientLanguage());
-      }
-    };
-
-    window.addEventListener('language-change', handleLangChange);
-    return () => window.removeEventListener('language-change', handleLangChange);
-  }, []);
+    syncDocumentLanguage(lang);
+  }, [lang]);
 
   const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
   const currentLangConfig = LANGUAGES.find((l) => l.code === lang) || LANGUAGES[0];
 
-  const changeLanguage = (newLang: SupportedLanguage) => {
-    setClientLanguage(newLang);
-    setLang(newLang);
-  };
+  return { lang, setLanguage: setClientLanguage, t, isRTL: currentLangConfig.dir === 'rtl' };
+}
 
-  return { lang, setLanguage: changeLanguage, t, isRTL: currentLangConfig.dir === 'rtl' };
+/** Zero-boilerplate hook for modular localized copy dictionaries created via `defineCopy`. */
+export function useLocalizedCopy<T>(dict: LocalizedDict<T>) {
+  const langState = useLanguage();
+  const copy = dict[langState.lang] || dict.en;
+  return { ...langState, copy };
 }

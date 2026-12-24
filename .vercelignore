@@ -1,0 +1,10 @@
+node_modules
+.next
+.next-local
+.kadalink-data
+deliverables
+tests
+.env
+.env*.local
+*.log
+*.tsbuildinfo

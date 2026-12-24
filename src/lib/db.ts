@@ -5,6 +5,7 @@ import { del, list, put } from '@vercel/blob';
 import { checkPassword } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
+import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
 const isVercel = Boolean(process.env.VERCEL);
@@ -543,7 +544,7 @@ let lastUsersSync = 0;
 const CACHE_TTL_MS = 3000; // 3 seconds TTL before re-checking cloud
 
 function hasBlobToken(): boolean {
-  return !process.env.KADALINK_DATA_DIR && Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  return isBlobAvailable();
 }
 
 function ensureLocalDir(): void {
@@ -678,7 +679,13 @@ async function writeEncryptedBlob<T>(dataset: 'stores' | 'users', payload: T): P
     contentType: 'application/octet-stream',
     addRandomSuffix: false,
     allowOverwrite: true,
+    cacheControlMaxAge: 60,
   });
+}
+
+/** Public blob URLs sit behind a CDN; a unique query string guarantees we read the newest overwrite. */
+function freshBlobUrl(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}v=${Date.now()}`;
 }
 
 async function readOrMigrateBlobDataset<T>(options: {
@@ -695,7 +702,7 @@ async function readOrMigrateBlobDataset<T>(options: {
   const { blobs: vaultBlobs } = await list({ prefix: vaultPath });
   const encryptedBlob = vaultBlobs.find((b) => b.pathname === vaultPath);
   if (encryptedBlob) {
-    const res = await fetch(encryptedBlob.url, { cache: 'no-store' });
+    const res = await fetch(freshBlobUrl(encryptedBlob.url), { cache: 'no-store' });
     if (res.ok) {
       const decrypted = decryptVaultPayload<T[]>(await res.text());
       if (Array.isArray(decrypted) && decrypted.length > 0) {
@@ -714,7 +721,7 @@ async function readOrMigrateBlobDataset<T>(options: {
   const { blobs: legacyBlobs } = await list({ prefix: legacyPath });
   const legacyBlob = legacyBlobs.find((b) => b.pathname === legacyPath);
   if (legacyBlob) {
-    const res = await fetch(legacyBlob.url, { cache: 'no-store' });
+    const res = await fetch(freshBlobUrl(legacyBlob.url), { cache: 'no-store' });
     if (res.ok) {
       const legacyItems = (await res.json()) as T[];
       if (Array.isArray(legacyItems) && legacyItems.length > 0) {
@@ -739,6 +746,37 @@ async function readOrMigrateBlobDataset<T>(options: {
 // STORES PERSISTENCE API
 // -------------------------------------------------------------
 
+const RECENT_WRITE_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Blob reads can briefly lag behind writes (CDN / multi-instance). Merge by id and keep the newest copy so a
+ * just-created or just-edited store never "disappears" for a few seconds.
+ */
+function mergeFreshestStores(cloud: Store[], local: Store[] | null): Store[] {
+  if (!local || local.length === 0) return cloud;
+  const now = Date.now();
+  const byId = new Map(cloud.map((s) => [s.id, s]));
+  for (const candidate of local) {
+    const existing = byId.get(candidate.id);
+    if (!existing) {
+      const age = now - Date.parse(candidate.updatedAt || candidate.createdAt || '');
+      if (Number.isFinite(age) && age >= 0 && age < RECENT_WRITE_WINDOW_MS) byId.set(candidate.id, candidate);
+    } else if (Date.parse(candidate.updatedAt || '') > Date.parse(existing.updatedAt || '')) {
+      byId.set(candidate.id, candidate);
+    }
+  }
+  const mergedIds = new Set<string>();
+  const ordered: Store[] = [];
+  for (const s of [...local, ...cloud]) {
+    const winner = byId.get(s.id);
+    if (winner && !mergedIds.has(s.id)) {
+      mergedIds.add(s.id);
+      ordered.push(winner);
+    }
+  }
+  return ordered;
+}
+
 export async function getAllStores(): Promise<Store[]> {
   const now = Date.now();
   if (memoryStores && now - lastStoresSync < CACHE_TTL_MS) {
@@ -747,18 +785,22 @@ export async function getAllStores(): Promise<Store[]> {
 
   if (hasBlobToken()) {
     try {
-      const cloudStores = await readOrMigrateBlobDataset<Store>({
-        dataset: 'stores',
-        legacyPath: LEGACY_BLOB_STORES_PATH,
-        readLocal: readLocalStores,
-        writeLocal: writeLocalStores,
-        sanitize: sanitizeLoadedStores,
-      });
-      memoryStores = cloudStores;
+      const cloudStores = await withBlobTimeout(
+        readOrMigrateBlobDataset<Store>({
+          dataset: 'stores',
+          legacyPath: LEGACY_BLOB_STORES_PATH,
+          readLocal: readLocalStores,
+          writeLocal: writeLocalStores,
+          sanitize: sanitizeLoadedStores,
+        }),
+        'stores read'
+      );
+      const merged = mergeFreshestStores(cloudStores, memoryStores);
+      memoryStores = merged;
       lastStoresSync = now;
-      return cloudStores;
+      return merged;
     } catch (err) {
-      console.warn('Vercel Blob read error for stores, using local:', err);
+      reportBlobFailure('stores read', err);
     }
   }
 
@@ -815,10 +857,10 @@ export async function saveStore(store: Store): Promise<Store> {
   // Update encrypted Vercel Blob vault
   if (hasBlobToken()) {
     try {
-      await writeEncryptedBlob('stores', updatedStores);
-      await cleanupLegacyPublicBlob(LEGACY_BLOB_STORES_PATH);
+      await withBlobTimeout(writeEncryptedBlob('stores', updatedStores), 'stores write', BLOB_WRITE_TIMEOUT_MS);
+      void cleanupLegacyPublicBlob(LEGACY_BLOB_STORES_PATH);
     } catch (err) {
-      console.error('Failed to sync store to Vercel Blob:', err);
+      reportBlobFailure('stores write', err);
     }
   }
 
@@ -846,21 +888,24 @@ export async function getAllUsers(): Promise<User[]> {
 
   if (hasBlobToken()) {
     try {
-      const cloudUsers = await readOrMigrateBlobDataset<User>({
-        dataset: 'users',
-        legacyPath: LEGACY_BLOB_USERS_PATH,
-        readLocal: readLocalUsers,
-        writeLocal: writeLocalUsers,
-        sanitize: (items) => {
-          const res = sanitizeLoadedUsers(items);
-          return { items: res.users, mutated: res.mutated };
-        },
-      });
+      const cloudUsers = await withBlobTimeout(
+        readOrMigrateBlobDataset<User>({
+          dataset: 'users',
+          legacyPath: LEGACY_BLOB_USERS_PATH,
+          readLocal: readLocalUsers,
+          writeLocal: writeLocalUsers,
+          sanitize: (items) => {
+            const res = sanitizeLoadedUsers(items);
+            return { items: res.users, mutated: res.mutated };
+          },
+        }),
+        'users read'
+      );
       memoryUsers = cloudUsers;
       lastUsersSync = now;
       return cloudUsers;
     } catch (err) {
-      console.warn('Vercel Blob read error for users, using local:', err);
+      reportBlobFailure('users read', err);
     }
   }
 
@@ -890,12 +935,17 @@ export async function saveUser(user: User): Promise<User> {
     (u) => u.id === user.id || u.email.toLowerCase() === user.email.toLowerCase()
   );
 
+  const nextUser: User = index >= 0 ? { ...users[index], ...user } : { ...user };
+  if ('onboardingDraft' in user && !user.onboardingDraft) {
+    delete nextUser.onboardingDraft;
+  }
+
   let updatedUsers: User[];
   if (index >= 0) {
     updatedUsers = [...users];
-    updatedUsers[index] = { ...users[index], ...user };
+    updatedUsers[index] = nextUser;
   } else {
-    updatedUsers = [...users, user];
+    updatedUsers = [...users, nextUser];
   }
 
   // Update memory
@@ -908,10 +958,10 @@ export async function saveUser(user: User): Promise<User> {
   // Update encrypted Vercel Blob vault
   if (hasBlobToken()) {
     try {
-      await writeEncryptedBlob('users', updatedUsers);
-      await cleanupLegacyPublicBlob(LEGACY_BLOB_USERS_PATH);
+      await withBlobTimeout(writeEncryptedBlob('users', updatedUsers), 'users write', BLOB_WRITE_TIMEOUT_MS);
+      void cleanupLegacyPublicBlob(LEGACY_BLOB_USERS_PATH);
     } catch (err) {
-      console.error('Failed to sync user to Vercel Blob:', err);
+      reportBlobFailure('users write', err);
     }
   }
 
@@ -933,10 +983,10 @@ export async function deleteUser(id: string): Promise<boolean> {
 
   if (hasBlobToken()) {
     try {
-      await writeEncryptedBlob('users', filtered);
-      await cleanupLegacyPublicBlob(LEGACY_BLOB_USERS_PATH);
+      await withBlobTimeout(writeEncryptedBlob('users', filtered), 'user delete write', BLOB_WRITE_TIMEOUT_MS);
+      void cleanupLegacyPublicBlob(LEGACY_BLOB_USERS_PATH);
     } catch (err) {
-      console.error('Failed to sync deleted user to Vercel Blob:', err);
+      reportBlobFailure('user delete write', err);
     }
   }
 

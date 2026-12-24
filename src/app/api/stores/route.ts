@@ -136,6 +136,7 @@ export async function POST(request: NextRequest) {
         if (user) {
           await saveUser({
             ...user,
+            onboardingDraft: undefined,
             businessWhatsapp: user.businessWhatsapp || phone,
             locale
           });

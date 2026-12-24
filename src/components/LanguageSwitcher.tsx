@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { LANGUAGES, SupportedLanguage, getClientLanguage, setClientLanguage } from '@/lib/i18n';
+import { LANGUAGES, SupportedLanguage, useLanguage } from '@/lib/i18n';
 import { Languages, ChevronDown, Check, Sparkles } from 'lucide-react';
 
 interface LanguageSwitcherProps {
@@ -24,25 +24,11 @@ export default function LanguageSwitcher({
   onChange,
   variant = 'default'
 }: LanguageSwitcherProps) {
-  const [internalLang, setInternalLang] = useState<SupportedLanguage>('en');
+  const { lang: appLang, setLanguage } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [hintIdx, setHintIdx] = useState(0);
 
-  const currentLang = value ?? internalLang;
-
-  useEffect(() => {
-    setInternalLang(getClientLanguage());
-
-    const handleLangChange = (e: Event) => {
-      const customEvent = e as CustomEvent<SupportedLanguage>;
-      if (customEvent.detail) {
-        setInternalLang(customEvent.detail);
-      }
-    };
-
-    window.addEventListener('language-change', handleLangChange);
-    return () => window.removeEventListener('language-change', handleLangChange);
-  }, []);
+  const currentLang = value ?? appLang;
 
   useEffect(() => {
     if (isOpen) return;
@@ -67,8 +53,7 @@ export default function LanguageSwitcher({
   const isStorefront = variant === 'storefront';
 
   const handleSelect = (code: SupportedLanguage) => {
-    setClientLanguage(code);
-    setInternalLang(code);
+    setLanguage(code);
     onChange?.(code);
     setIsOpen(false);
   };
@@ -77,8 +62,10 @@ export default function LanguageSwitcher({
     <div className={`relative text-start ${className}`}>
       <button
         type="button"
+        data-ai-target="btn-language-switcher"
+        data-ai-action="Open website display language picker"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`group w-[114px] sm:w-[144px] h-9 inline-flex items-center justify-between gap-1 rounded-2xl px-1.5 sm:px-2.5 transition-all duration-200 cursor-pointer select-none border shrink-0 ${
+        className={`group min-w-[126px] sm:min-w-[148px] w-auto h-9 inline-flex items-center justify-between gap-1.5 rounded-2xl px-2 sm:px-2.5 transition-all duration-200 cursor-pointer select-none border shrink-0 ${
           isStorefront
             ? 'bg-white/95 hover:bg-white text-slate-900 border-white shadow-md ring-2 ring-emerald-400/50 hover:ring-emerald-400 active:scale-[0.98]'
             : 'bg-gradient-to-r from-emerald-50 via-white to-amber-50/70 hover:from-emerald-100/80 hover:via-white hover:to-amber-100/70 text-slate-900 border-emerald-300 hover:border-emerald-500 shadow-xs hover:shadow-md ring-1 ring-emerald-500/15 active:scale-[0.98]'
@@ -98,19 +85,19 @@ export default function LanguageSwitcher({
             </span>
           </span>
 
-          {/* Fixed-width rotating language options only (no current language pinned, no "Change Language") */}
-          <span className="min-w-0 flex-1 overflow-hidden">
+          {/* Full-width rotating language options without clipping Malayalam or English on mobile */}
+          <span className="shrink-0 flex-1">
             <span
               key={`opt-${cyclingOption.code}`}
               lang={cyclingOption.code}
-              className="animate-lang-hint block truncate text-[10.5px] sm:text-xs font-extrabold text-slate-900"
+              className="animate-lang-hint block whitespace-nowrap text-[11px] sm:text-xs font-extrabold leading-none text-slate-900"
             >
               {activeHint.label}
             </span>
           </span>
         </span>
 
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100/90 text-emerald-800 group-hover:bg-emerald-200 transition-colors">
+        <span className="flex h-4 w-4 sm:h-5 sm:w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100/90 text-emerald-800 group-hover:bg-emerald-200 transition-colors">
           <ChevronDown
             className={`w-3 h-3 stroke-[2.5] transition-transform duration-200 ${
               isOpen ? 'rotate-180' : ''
@@ -138,6 +125,8 @@ export default function LanguageSwitcher({
                   <button
                     key={lang.code}
                     type="button"
+                    data-ai-target={`btn-select-lang-${lang.code}`}
+                    data-ai-action={`Switch website display language to ${lang.name}`}
                     lang={lang.code}
                     onClick={() => handleSelect(lang.code)}
                     className={`w-full text-start px-3 py-2 rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer ${
@@ -151,7 +140,7 @@ export default function LanguageSwitcher({
                         {glyph}
                       </span>
                       <div className="min-w-0 leading-tight">
-                        <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 truncate">
+                        <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 whitespace-nowrap">
                           <span>{lang.flag}</span>
                           <span>{lang.nativeName}</span>
                         </div>

@@ -3,9 +3,9 @@
  * Compresses large mobile camera photos cleanly before uploading to /api/upload.
  */
 
-const MAX_DIMENSION = 1200;
-const TARGET_QUALITY = 0.82;
-const SKIP_COMPRESSION_BYTES = 300 * 1024; // 300 KB
+const MAX_DIMENSION = 1400;
+const TARGET_QUALITY = 0.9;
+const SKIP_COMPRESSION_BYTES = 350 * 1024; // 350 KB
 
 export async function compressImageFile(file: File): Promise<File> {
   if (
@@ -46,6 +46,8 @@ export async function compressImageFile(file: File): Promise<File> {
           resolve(file);
           return;
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, width, height);
 
         const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';

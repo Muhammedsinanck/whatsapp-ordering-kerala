@@ -6,7 +6,7 @@ import { GoogleUser } from '@/types';
 import { isPlatformAdmin } from '@/lib/auth';
 import { TRANSLATIONS, SupportedLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
-import { Store, Plus, Shield, LogOut, ChevronDown, User } from 'lucide-react';
+import { Store, Plus, Shield, LogOut, ChevronDown, User, ClipboardList } from 'lucide-react';
 
 interface UserProfileMenuProps {
   user: GoogleUser;
@@ -46,6 +46,8 @@ export default function UserProfileMenu({
     <div className="relative text-start shrink-0">
       <button
         type="button"
+        data-ai-target="nav-account"
+        data-ai-action="Open account menu to access Your Stores, Create Store, or Sign Out"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label={user.name || 'Account menu'}
         aria-expanded={isOpen}
@@ -96,6 +98,8 @@ export default function UserProfileMenu({
               {onOpenStores ? (
                 <button
                   type="button"
+                  data-ai-target="btn-menu-my-stores"
+                  data-ai-action="Open list of my stores"
                   onClick={() => {
                     setIsOpen(false);
                     onOpenStores();
@@ -108,6 +112,8 @@ export default function UserProfileMenu({
               ) : (
                 <Link
                   href="/dashboard"
+                  data-ai-target="nav-dashboard"
+                  data-ai-action="Open My Stores dashboard"
                   onClick={() => setIsOpen(false)}
                   className="w-full px-3 py-2 rounded-xl text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex items-center gap-2 transition-colors"
                 >
@@ -117,7 +123,20 @@ export default function UserProfileMenu({
               )}
 
               <Link
+                href="/dashboard?view=orders"
+                data-ai-target="nav-menu-orders"
+                data-ai-action="Open Unified Orders Dashboard across all stores"
+                onClick={() => setIsOpen(false)}
+                className="w-full px-3 py-2 rounded-xl text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex items-center gap-2 transition-colors"
+              >
+                <ClipboardList className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{d.ordersDashboard}</span>
+              </Link>
+
+              <Link
                 href="/onboarding"
+                data-ai-target="nav-menu-create-store"
+                data-ai-action="Go to Create New Store wizard"
                 onClick={() => setIsOpen(false)}
                 className="w-full px-3 py-2 rounded-xl text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100 flex items-center gap-2 transition-colors"
               >
@@ -128,6 +147,8 @@ export default function UserProfileMenu({
               {isAdmin && (
                 <Link
                   href="/admin"
+                  data-ai-target="nav-menu-admin"
+                  data-ai-action="Open Admin console"
                   onClick={() => setIsOpen(false)}
                   className="w-full px-3 py-2 rounded-xl text-rose-700 hover:bg-rose-50 flex items-center gap-2 transition-colors"
                 >
@@ -140,6 +161,8 @@ export default function UserProfileMenu({
 
               <button
                 type="button"
+                data-ai-target="btn-menu-sign-out"
+                data-ai-action="Sign out of KadaLink account"
                 onClick={() => {
                   setIsOpen(false);
                   void onLogout();

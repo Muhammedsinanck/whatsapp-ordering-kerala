@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { list, put } from '@vercel/blob';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
+import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
 
 export type AiChatLogEventType =
   | 'chat_turn'
@@ -54,7 +55,7 @@ let lastSync = 0;
 let writeQueue: Promise<void> = Promise.resolve();
 
 function hasBlobToken(): boolean {
-  return Boolean(!process.env.KADALINK_DATA_DIR && process.env.BLOB_READ_WRITE_TOKEN);
+  return isBlobAvailable();
 }
 
 function readLocalLogs(): AiChatAuditEntry[] {
@@ -97,10 +98,10 @@ export async function getAllAiChatLogs(): Promise<AiChatAuditEntry[]> {
   if (hasBlobToken()) {
     try {
       const vaultPath = getVaultBlobPath('ai-chat-logs');
-      const { blobs } = await list({ prefix: vaultPath });
+      const { blobs } = await withBlobTimeout(list({ prefix: vaultPath }), 'ai-chat-logs list');
       const encryptedBlob = blobs.find((b) => b.pathname === vaultPath);
       if (encryptedBlob) {
-        const res = await fetch(encryptedBlob.url, { cache: 'no-store' });
+        const res = await withBlobTimeout(fetch(encryptedBlob.url, { cache: 'no-store' }), 'ai-chat-logs fetch');
         if (res.ok) {
           const decrypted = decryptVaultPayload<AiChatAuditEntry[]>(await res.text());
           if (Array.isArray(decrypted)) {
@@ -112,7 +113,7 @@ export async function getAllAiChatLogs(): Promise<AiChatAuditEntry[]> {
         }
       }
     } catch (err) {
-      console.warn('Vercel Blob read error for AI chat logs, using local:', err);
+      reportBlobFailure('ai-chat-logs read', err);
     }
   }
 
@@ -146,9 +147,9 @@ export async function recordAiChatLog(
     writeLocalLogs(updated);
     if (hasBlobToken()) {
       try {
-        await writeEncryptedLogsBlob(updated);
+        await withBlobTimeout(writeEncryptedLogsBlob(updated), 'ai-chat-logs write', BLOB_WRITE_TIMEOUT_MS);
       } catch (err) {
-        console.error('Failed to sync AI chat logs to Vercel Blob:', err);
+        reportBlobFailure('ai-chat-logs write', err);
       }
     }
   };
@@ -170,9 +171,9 @@ export async function clearAllAiChatLogs(): Promise<void> {
     writeLocalLogs([]);
     if (hasBlobToken()) {
       try {
-        await writeEncryptedLogsBlob([]);
+        await withBlobTimeout(writeEncryptedLogsBlob([]), 'ai-chat-logs write', BLOB_WRITE_TIMEOUT_MS);
       } catch (err) {
-        console.error('Failed to clear AI chat logs in Vercel Blob:', err);
+        reportBlobFailure('ai-chat-logs clear', err);
       }
     }
   };

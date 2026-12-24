@@ -2,6 +2,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Camera, Check, RefreshCw, Upload, X } from 'lucide-react';
+import { registerOpenOverlay } from '@/lib/ui-window-manager';
+import { formatCopy, useLocalizedCopy } from '@/lib/i18n';
+import { CAMERA_MODAL_COPY } from '@/lib/v1-copy';
 
 interface CameraCaptureModalProps {
   isOpen: boolean;
@@ -20,6 +23,7 @@ export default function CameraCaptureModal({
   onClose,
   onCaptureFile,
 }: CameraCaptureModalProps) {
+  const { isRTL, copy } = useLocalizedCopy(CAMERA_MODAL_COPY);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -43,6 +47,11 @@ export default function CameraCaptureModal({
   };
 
   useEffect(() => {
+    if (!isOpen) return;
+    return registerOpenOverlay('camera_modal', 'Camera photo capture window', onClose);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
     if (!isOpen) {
       stopCamera();
       setCapturedUrl('');
@@ -54,7 +63,7 @@ export default function CameraCaptureModal({
     let cancelled = false;
     async function startCamera() {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        setCameraError('Live camera preview is not supported in this browser. Use Choose Photo below.');
+        setCameraError(copy.unsupportedError);
         return;
       }
       setStarting(true);
@@ -75,7 +84,7 @@ export default function CameraCaptureModal({
         }
       } catch {
         if (!cancelled) {
-          setCameraError('Could not open camera automatically. Tap "Choose / Take Photo" below.');
+          setCameraError(copy.permissionError);
         }
       } finally {
         if (!cancelled) setStarting(false);
@@ -141,7 +150,7 @@ export default function CameraCaptureModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
       <div className="max-w-md w-full rounded-3xl bg-slate-950 border border-slate-800 text-white shadow-2xl overflow-hidden flex flex-col">
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
@@ -151,15 +160,17 @@ export default function CameraCaptureModal({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold truncate">
-                {productName ? `Photo for ${productName}` : 'Take Product Photo'}
+                {productName ? formatCopy(copy.photoForProduct, { productName }) : copy.takeProductPhoto}
               </h3>
-              <p className="text-[11px] text-slate-400">Point camera at your product and tap Capture</p>
+              <p className="text-[11px] text-slate-400">{copy.subtitle}</p>
             </div>
           </div>
           <button
             type="button"
+            data-ai-target="btn-camera-close"
+            data-ai-action="Close camera modal"
             onClick={onClose}
-            aria-label="Close camera"
+            aria-label={copy.closeAria}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -187,7 +198,7 @@ export default function CameraCaptureModal({
               {starting && (
                 <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center gap-2 text-xs text-slate-200">
                   <div className="w-7 h-7 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
-                  <span>Starting camera…</span>
+                  <span>{copy.startingCamera}</span>
                 </div>
               )}
             </>
@@ -201,6 +212,8 @@ export default function CameraCaptureModal({
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                data-ai-target="btn-camera-retake"
+                data-ai-action="Discard preview and retake product photo"
                 disabled={submitting}
                 onClick={() => {
                   setCapturedUrl('');
@@ -209,16 +222,18 @@ export default function CameraCaptureModal({
                 className="min-h-12 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>Retake</span>
+                <span>{copy.retake}</span>
               </button>
               <button
                 type="button"
+                data-ai-target="btn-camera-use-photo"
+                data-ai-action="Save and use the captured photo for the product"
                 disabled={submitting}
                 onClick={() => void handleConfirmCapture()}
                 className="min-h-12 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
-                <span>{submitting ? 'Saving...' : 'Use This Photo'}</span>
+                <span>{submitting ? copy.saving : copy.useThisPhoto}</span>
               </button>
             </div>
           ) : (
@@ -226,12 +241,14 @@ export default function CameraCaptureModal({
               {!cameraError && (
                 <button
                   type="button"
+                  data-ai-target="btn-camera-capture"
+                  data-ai-action="Take snapshot with live camera"
                   disabled={starting}
                   onClick={handleTakeSnapshot}
                   className="min-h-12 w-full rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 text-sm font-black flex items-center justify-center gap-2 shadow-lg cursor-pointer disabled:opacity-50"
                 >
                   <Camera className="w-5 h-5" />
-                  <span>Capture Photo</span>
+                  <span>{copy.capturePhoto}</span>
                 </button>
               )}
 
@@ -245,7 +262,7 @@ export default function CameraCaptureModal({
                   disabled={submitting}
                 />
                 <Upload className="w-4 h-4" />
-                <span>{submitting ? 'Uploading...' : 'Choose / Take Photo from Device'}</span>
+                <span>{submitting ? copy.uploading : copy.chooseOrTakePhoto}</span>
               </label>
             </div>
           )}

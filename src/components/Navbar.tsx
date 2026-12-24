@@ -8,42 +8,39 @@ import GoogleSignInModal from './GoogleSignInModal';
 import LanguageSwitcher from './LanguageSwitcher';
 import UserProfileMenu from './UserProfileMenu';
 import { MessageCircle, UserCircle2 } from 'lucide-react';
-import { getClientLanguage, TRANSLATIONS, SupportedLanguage } from '@/lib/i18n';
+import { useLanguage } from '@/lib/i18n';
 
-export default function Navbar() {
-  const [user, setUser] = useState<GoogleUser | null>(null);
+export default function Navbar({ initialUser }: { initialUser?: GoogleUser | null } = {}) {
+  const [user, setUser] = useState<GoogleUser | null>(initialUser ?? null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [lang, setLang] = useState<SupportedLanguage>('en');
+  const { lang, t, isRTL: isRtl } = useLanguage();
+
+  useEffect(() => {
+    if (initialUser !== undefined) {
+      setUser(initialUser);
+    }
+  }, [initialUser]);
 
   useEffect(() => {
     const handleAuthChange = () => {
-      void fetch('/api/auth/session')
+      void fetch('/api/auth/session', { cache: 'no-store' })
         .then((response) => response.json())
         .then((profile) => setUser(profile.user))
         .catch(() => setUser(null));
     };
-    handleAuthChange();
-    setLang(getClientLanguage());
-
-    const handleLangChange = (e: Event) => {
-      const customEvent = e as CustomEvent<SupportedLanguage>;
-      if (customEvent.detail) setLang(customEvent.detail);
-    };
+    if (initialUser === undefined) {
+      handleAuthChange();
+    }
 
     window.addEventListener('auth-state-changed', handleAuthChange);
-    window.addEventListener('language-change', handleLangChange);
     return () => {
       window.removeEventListener('auth-state-changed', handleAuthChange);
-      window.removeEventListener('language-change', handleLangChange);
     };
-  }, []);
+  }, [initialUser]);
 
   const handleLogout = async () => {
     await clearStoredUser();
   };
-
-  const isRtl = lang === 'ar';
-  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
 
   return (
     <>
@@ -54,7 +51,12 @@ export default function Navbar() {
         {/* Consistent Primary Bar (Mobile & Desktop) */}
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Logo - Always visible on mobile and desktop */}
-          <Link href="/" className="flex items-center gap-1.5 sm:gap-2 group shrink-0">
+          <Link
+            href="/"
+            data-ai-target="nav-home"
+            data-ai-action="Go to the KadaLink home page"
+            className="flex items-center gap-1.5 sm:gap-2 group shrink-0"
+          >
             <div className="w-7 h-7 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20 group-hover:scale-105 transition-transform">
               <MessageCircle className="w-4 h-4 sm:w-6 sm:h-6 fill-white" />
             </div>
@@ -70,29 +72,41 @@ export default function Navbar() {
 
           {/* Desktop Navigation Links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            <Link href="/#themes" className="hover:text-emerald-600 transition-colors whitespace-nowrap">
+            <Link
+              href="/#themes"
+              data-ai-target="nav-themes"
+              data-ai-action="View available store design themes on the home page"
+              className="hover:text-emerald-600 transition-colors whitespace-nowrap"
+            >
               {t.demoStoresTitle}
             </Link>
-            <Link href="/#how-it-works" className="hover:text-emerald-600 transition-colors whitespace-nowrap">
+            <Link
+              href="/#how-it-works"
+              data-ai-target="nav-how-it-works"
+              data-ai-action="Jump to the 3-step How It Works guide"
+              className="hover:text-emerald-600 transition-colors whitespace-nowrap"
+            >
               {t.howItWorks}
             </Link>
           </nav>
 
           {/* Right Actions */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
             <LanguageSwitcher />
 
             {user ? (
               <UserProfileMenu user={user} lang={lang} onLogout={handleLogout} />
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                 <Link
                   href="/login"
+                  data-ai-target="nav-login-btn"
+                  data-ai-action="Open Seller Login page"
                   aria-label={t.sellerLogin}
-                  className="inline-flex items-center justify-center gap-1 px-2 sm:px-3.5 py-1.5 sm:py-2 text-slate-700 hover:text-emerald-700 bg-slate-100 sm:bg-transparent hover:bg-slate-100 text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1 px-2 sm:px-3.5 py-1.5 sm:py-2 text-slate-700 hover:text-emerald-700 bg-slate-100 sm:bg-transparent hover:bg-slate-100 text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap max-w-[96px] sm:max-w-none"
                 >
                   <UserCircle2 className="hidden sm:block w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>{t.sellerLogin}</span>
+                  <span className="truncate">{t.sellerLogin}</span>
                 </Link>
               </div>
             )}
@@ -101,11 +115,11 @@ export default function Navbar() {
 
         {/* Mobile Quick Navigation Bar */}
         <div className="flex md:hidden items-center justify-center gap-3 overflow-x-auto no-scrollbar px-3 py-2 border-t border-slate-100 bg-slate-50/90 text-[11px] font-bold text-slate-700">
-          <Link href="/#themes" className="shrink-0 px-2.5 py-1 rounded-lg hover:bg-slate-200/60 whitespace-nowrap">
+          <Link href="/#themes" data-ai-target="nav-themes-mobile" data-ai-action="Scroll to website theme examples on mobile" className="shrink-0 px-2.5 py-1 rounded-lg hover:bg-slate-200/60 whitespace-nowrap">
             {t.demoStoresTitle}
           </Link>
           <span className="text-slate-300 shrink-0">·</span>
-          <Link href="/#how-it-works" className="shrink-0 px-2.5 py-1 rounded-lg hover:bg-slate-200/60 whitespace-nowrap">
+          <Link href="/#how-it-works" data-ai-target="nav-how-it-works-mobile" data-ai-action="Scroll to How it works section on mobile" className="shrink-0 px-2.5 py-1 rounded-lg hover:bg-slate-200/60 whitespace-nowrap">
             {t.howItWorks}
           </Link>
         </div>

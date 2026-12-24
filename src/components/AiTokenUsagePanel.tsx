@@ -31,6 +31,12 @@ const PROVIDER_META: Record<
   AiProviderId,
   { label: string; badgeLight: string; badgeDark: string; accent: string }
 > = {
+  kado: {
+    label: 'Kado AI',
+    badgeLight: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    badgeDark: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    accent: 'bg-indigo-500',
+  },
   gemini: {
     label: 'Google Gemini',
     badgeLight: 'bg-sky-50 text-sky-800 border-sky-200',
@@ -239,6 +245,8 @@ export default function AiTokenUsagePanel({
             <div className={`inline-flex items-center rounded-xl border p-0.5 text-[11px] font-bold ${ui.pillGroup}`}>
               <button
                 type="button"
+                data-ai-target="btn-ai-usage-scope-mine"
+                data-ai-action="Show AI usage statistics for my account only"
                 onClick={() => setScope('mine')}
                 className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                   scope === 'mine' ? ui.pillActive : ui.pillIdle
@@ -248,6 +256,8 @@ export default function AiTokenUsagePanel({
               </button>
               <button
                 type="button"
+                data-ai-target="btn-ai-usage-scope-all"
+                data-ai-action="Show platform-wide AI usage across all sellers"
                 onClick={() => setScope('all')}
                 className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                   scope === 'all' ? ui.pillActive : ui.pillIdle
@@ -261,6 +271,8 @@ export default function AiTokenUsagePanel({
           {storeSlugFilter !== 'all' && (
             <button
               type="button"
+              data-ai-target="btn-ai-usage-toggle-store"
+              data-ai-action="Toggle AI usage filter between current store and all stores"
               onClick={() =>
                 setActiveStore((prev) => (prev === 'all' ? storeSlugFilter : 'all'))
               }
@@ -275,6 +287,8 @@ export default function AiTokenUsagePanel({
               <button
                 key={r}
                 type="button"
+                data-ai-target={`btn-ai-usage-range-${r}`}
+                data-ai-action={`Filter AI usage history to ${r === 'all' ? 'all time' : `last ${r} days`}`}
                 onClick={() => setDays(r)}
                 className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
                   days === r ? ui.pillActive : ui.pillIdle
@@ -287,6 +301,8 @@ export default function AiTokenUsagePanel({
 
           <button
             type="button"
+            data-ai-target="btn-ai-usage-refresh"
+            data-ai-action="Refresh AI token usage and cost data"
             onClick={() => void fetchUsage()}
             aria-label="Refresh AI usage"
             className={`p-2 rounded-xl border transition-colors cursor-pointer ${ui.btnSecondary}`}
@@ -373,6 +389,8 @@ export default function AiTokenUsagePanel({
           {isAdmin && (
             <button
               type="button"
+              data-ai-target="btn-ai-usage-open-chat"
+              data-ai-action="Open Asha voice assistant drawer"
               onClick={() => window.dispatchEvent(new CustomEvent('open-seller-chatbot'))}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
             >
@@ -426,6 +444,8 @@ export default function AiTokenUsagePanel({
                   <button
                     key={day.date}
                     type="button"
+                    data-ai-target={`btn-ai-usage-day-${day.date}`}
+                    data-ai-action={`Inspect AI token breakdown for ${day.label}`}
                     onClick={() => setSelectedDay(day)}
                     title={`${day.label}: ${day.totalTokens.toLocaleString()} tokens (${day.requests} calls)`}
                     className={`flex-1 h-full flex flex-col justify-end items-center group cursor-pointer focus:outline-none min-w-0`}
@@ -672,6 +692,8 @@ export default function AiTokenUsagePanel({
         <div className={`pt-2 border-t ${ui.divider}`}>
           <button
             type="button"
+            data-ai-target="btn-ai-usage-toggle-rates"
+            data-ai-action="Expand or collapse AI model pricing reference table"
             onClick={() => setShowRates((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 text-[11px] font-bold cursor-pointer ${ui.muted} hover:underline`}
           >

@@ -1,16 +1,24 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Store, Product, CartItem } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import CartDrawer from '@/components/CartDrawer';
+import AssistantSharePanel from '@/components/AssistantSharePanel';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { formatPrice, normalizePhone } from '@/lib/commerce';
+import { buildShareCaption, openWhatsAppShare, storePublicUrl } from '@/lib/share-store';
 import { CHECKOUT_COPY } from '@/lib/checkout-copy';
 import { STOREFRONT_COPY } from '@/lib/storefront-copy';
 import { LANGUAGES, TRANSLATIONS, type SupportedLanguage } from '@/lib/i18n';
-import { Truck, Plus, Minus, Search, Package, Pencil, X } from 'lucide-react';
+import { STOREFRONT_EXTRA_COPY } from '@/lib/v1-copy';
+import {
+  type ActiveImageGenItem,
+  isProductGeneratingImage,
+  subscribeImageGenerating
+} from '@/lib/image-generation-state';
+import { Truck, Plus, Minus, Search, Package, Pencil, Share2, Sparkles, X } from 'lucide-react';
 
 interface StorefrontViewProps {
   store: Store;
@@ -22,10 +30,13 @@ interface StorefrontViewProps {
   onOpenCart?: () => void;
   isCartOpen: boolean;
   onCloseCart: () => void;
+  onClearCart?: () => void;
   testOrder?: boolean;
   previewMode?: boolean;
   canManage?: boolean;
   catalogueNotice?: string;
+  /** Names of products currently having studio AI photos generated (shows animated shimmer on cards). */
+  generatingProductNames?: string[];
 }
 
 export default function StorefrontView({
@@ -38,19 +49,26 @@ export default function StorefrontView({
   onOpenCart,
   isCartOpen,
   onCloseCart,
+  onClearCart,
   testOrder = false,
   previewMode = false,
   canManage = false,
-  catalogueNotice
+  catalogueNotice,
+  generatingProductNames = []
 }: StorefrontViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [sampleChat, setSampleChat] = useState(false);
   const [ownerBarDismissed, setOwnerBarDismissed] = useState(false);
+  const [statusShareOpen, setStatusShareOpen] = useState(false);
+  const [activeImageGens, setActiveImageGens] = useState<ActiveImageGenItem[]>([]);
+
+  useEffect(() => subscribeImageGenerating(setActiveImageGens), []);
 
   const t = TRANSLATIONS[locale] || TRANSLATIONS.en;
   const checkout = CHECKOUT_COPY[locale] || CHECKOUT_COPY.en;
   const copy = STOREFRONT_COPY[locale] || STOREFRONT_COPY.en;
+  const extra = STOREFRONT_EXTRA_COPY[locale] || STOREFRONT_EXTRA_COPY.en;
   const template = TEMPLATES[store.templateId] || TEMPLATES['modern-minimal'];
 
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -90,40 +108,67 @@ export default function StorefrontView({
     <div
       lang={locale}
       dir={locale === 'ar' ? 'rtl' : 'ltr'}
-      className={`${previewMode ? 'min-h-[520px] rounded-2xl overflow-hidden border border-slate-200 shadow-inner relative' : 'min-h-screen pb-36'} flex flex-col ${template.bgClass}`}
+      data-ai-target="page-storefront"
+      className={`${previewMode ? 'min-h-[460px] w-full max-w-full rounded-xl sm:rounded-2xl overflow-x-clip overflow-y-hidden border border-slate-200 shadow-inner relative' : 'min-h-screen w-full max-w-full pb-32 overflow-x-clip'} flex flex-col ${template.bgClass}`}
     >
-      {/* Industry-Standard Single Sticky Owner Bar (Shopify/Webflow pattern) */}
+      {/* Industry-Standard Single Sticky Owner Bar (wraps cleanly on mobile so Edit Store is never clipped) */}
       {canManage && !previewMode && !ownerBarDismissed && (
-        <div className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md text-white border-b border-slate-800 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 shadow-sm">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md text-white border-b border-slate-800 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+          <div className="hidden md:flex items-center gap-2 min-w-0">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-            <span className="text-[11px] sm:text-xs font-semibold text-slate-200 truncate">
+            <span className="text-xs font-semibold text-slate-200 truncate">
               {copy.sellerBarNote}
             </span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full md:w-auto justify-end">
             <Link
               href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 sm:px-3.5 py-1.5 text-xs font-black shadow-xs transition-all whitespace-nowrap"
+              data-ai-target="owner-edit-store"
+              data-ai-action={`Open dashboard editor for ${store.name}`}
+              className="inline-flex flex-1 sm:flex-initial min-h-9 items-center justify-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-black shadow-xs transition-all whitespace-nowrap"
             >
               <Pencil className="w-3.5 h-3.5 shrink-0" />
               <span>{copy.editStore}</span>
             </Link>
             <button
               type="button"
-              onClick={() => setOwnerBarDismissed(true)}
-              aria-label="Hide owner bar"
-              className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+              data-ai-target="owner-share-whatsapp"
+              data-ai-action={`Share ${store.name} link directly on WhatsApp`}
+              onClick={() => {
+                openWhatsAppShare(buildShareCaption(store, storePublicUrl(store)));
+              }}
+              className="inline-flex flex-1 sm:flex-initial min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[#25D366] hover:bg-[#1fb958] text-white px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold shadow-xs transition-all whitespace-nowrap cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{extra.shareOnWhatsApp}</span>
+            </button>
+            <button
+              type="button"
+              data-ai-target="owner-share-status"
+              data-ai-action={`Put ${store.name} website link as WhatsApp Status`}
+              onClick={() => setStatusShareOpen(true)}
+              className="inline-flex flex-1 sm:flex-initial min-h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-black shadow-xs transition-all whitespace-nowrap cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>{extra.whatsappStatus}</span>
+            </button>
+            <button
+              type="button"
+              data-ai-target="btn-sf-hide-owner-bar"
+              data-ai-action="Hide owner quick-share bar on storefront"
+              onClick={() => setOwnerBarDismissed(true)}
+              aria-label={extra.hideOwnerBarAria}
+              className="shrink-0 min-h-9 min-w-9 inline-flex items-center justify-center text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
       )}
 
       {/* Top Delivery Banner */}
-      <div className="bg-emerald-800 text-emerald-50 px-4 py-2 text-xs flex items-center justify-between gap-3 shadow-inner">
-        <div className="flex min-w-0 items-center gap-2 mx-auto sm:mx-0">
+      <div className="bg-emerald-800 text-emerald-50 px-3 sm:px-4 py-2 text-xs flex items-center justify-between gap-3 shadow-inner">
+        <div className="flex min-w-0 items-center gap-2">
           <Truck className="w-3.5 h-3.5 flex-shrink-0" />
           <span className="font-medium truncate">{deliveryText}</span>
         </div>
@@ -139,8 +184,8 @@ export default function StorefrontView({
       )}
 
       {/* Store Header */}
-      <header className={`${template.headerBg} py-6 px-4 sm:px-6 lg:px-8 transition-colors border-b border-black/5`}>
-        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-left">
+      <header data-ai-target="storefront-header" className={`${template.headerBg} py-6 px-4 sm:px-6 lg:px-8 transition-colors border-b border-black/5`}>
+        <div className="max-w-5xl mx-auto flex flex-col sm:flex-row items-center sm:items-start gap-4 text-center sm:text-start">
           {store.logoUrl ? (
             <img
               src={store.logoUrl}
@@ -159,6 +204,8 @@ export default function StorefrontView({
               {totalCartCount > 0 && (
                 <button
                   type="button"
+                  data-ai-target="btn-sf-header-cart"
+                  data-ai-action="Open shopping cart and WhatsApp checkout"
                   onClick={handleCartTrigger}
                   className="hidden sm:inline-flex items-center gap-2 px-4 py-2 bg-white text-slate-900 rounded-xl text-xs font-extrabold shadow-sm hover:bg-slate-100 border border-slate-200 transition-all cursor-pointer"
                 >
@@ -184,14 +231,14 @@ export default function StorefrontView({
         {/* Search & Filter Bar */}
         <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
           <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder={copy.search}
               aria-label={copy.search}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-xs bg-white rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full ps-9 pe-4 py-2 text-xs bg-white rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
@@ -201,6 +248,8 @@ export default function StorefrontView({
                 <button
                   key={cat as string}
                   type="button"
+                  data-ai-target={`btn-sf-cat-${String(cat).replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}`}
+                  data-ai-action={`Filter products by category: ${cat === 'All' ? copy.all : cat}`}
                   onClick={() => setSelectedCategory(cat as string)}
                   className={`text-xs px-3 py-1.5 rounded-full font-medium transition-all whitespace-nowrap ${
                     selectedCategory === cat
@@ -225,18 +274,32 @@ export default function StorefrontView({
           <div className={`grid gap-4 ${previewMode ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'}`}>
             {filteredProducts.map((product) => {
               const inCart = cart.find((item) => item.product.id === product.id);
+              const isGeneratingPhoto =
+                generatingProductNames.some(
+                  (n) => n.trim().toLowerCase() === product.name.trim().toLowerCase()
+                ) ||
+                isProductGeneratingImage(activeImageGens, {
+                  productId: product.id,
+                  productName: product.name,
+                  storeSlug: store.slug
+                });
 
               return (
                 <div
                   key={product.id}
-                  className={`flex flex-col rounded-2xl overflow-hidden border transition-all duration-200 ${template.cardBg}`}
+                  data-ai-target={`product-card-${product.id}`}
+                  className={`flex flex-col rounded-2xl overflow-hidden border transition-all duration-200 ${
+                    isGeneratingPhoto
+                      ? 'border-2 border-amber-400 ring-4 ring-amber-300/35 shadow-lg bg-amber-50/30'
+                      : template.cardBg
+                  }`}
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 flex items-center justify-center">
+                  <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-slate-100 flex items-center justify-center">
                     {product.imageUrl ? (
                       <img
                         src={product.imageUrl}
                         alt={product.name}
-                        className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                        className="w-full h-full object-cover transition-all duration-500 hover:scale-105"
                         loading="lazy"
                       />
                     ) : (
@@ -244,13 +307,27 @@ export default function StorefrontView({
                         <Package className="w-8 h-8" />
                       </div>
                     )}
+                    {isGeneratingPhoto && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-amber-50/90 via-white/85 to-emerald-50/90 backdrop-blur-[2px] animate-pulse p-3 text-center"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-white/95 border border-amber-300 shadow-sm flex items-center justify-center text-amber-600">
+                          <Sparkles className="w-5 h-5 animate-spin" />
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-slate-950 shadow-xs">
+                          {extra.generatingPhoto}
+                        </span>
+                      </div>
+                    )}
                     {product.unit && (
-                      <span className="absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-black/70 text-white backdrop-blur-sm">
+                      <span className="absolute bottom-2.5 start-2.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-black/70 text-white backdrop-blur-sm">
                         {product.unit}
                       </span>
                     )}
                     {!product.inStock && (
-                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
+                      <span className="absolute top-2.5 end-2.5 px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-600 text-white">
                         {t.soldOut}
                       </span>
                     )}
@@ -274,6 +351,8 @@ export default function StorefrontView({
                           <div className="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1 border border-slate-200">
                             <button
                               type="button"
+                              data-ai-target={`btn-sf-dec-${product.id}`}
+                              data-ai-action={`Decrease quantity of ${product.name}`}
                               aria-label={`${checkout.remove} ${product.name}`}
                               onClick={() => onUpdateQuantity(product.id, inCart.quantity - 1)}
                               className="w-9 h-9 flex items-center justify-center rounded-lg bg-white text-slate-800 hover:bg-slate-200 shadow-sm font-bold"
@@ -285,6 +364,8 @@ export default function StorefrontView({
                             </span>
                             <button
                               type="button"
+                              data-ai-target={`btn-sf-inc-${product.id}`}
+                              data-ai-action={`Increase quantity of ${product.name}`}
                               aria-label={`${checkout.add} ${product.name}`}
                               onClick={() => onUpdateQuantity(product.id, inCart.quantity + 1)}
                               className="w-9 h-9 flex items-center justify-center rounded-lg bg-white text-slate-800 hover:bg-slate-200 shadow-sm font-bold"
@@ -295,6 +376,8 @@ export default function StorefrontView({
                         ) : (
                           <button
                             type="button"
+                            data-ai-target={`btn-sf-add-${product.id}`}
+                            data-ai-action={`Add ${product.name} to order cart`}
                             onClick={() => onAddToCart(product)}
                             style={{ backgroundColor: template.accentColor }}
                             className="px-4 py-2 text-xs font-black text-white rounded-xl shadow-md flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-90 active:scale-95 transition-all"
@@ -306,6 +389,8 @@ export default function StorefrontView({
                       ) : (
                         <button
                           type="button"
+                          data-ai-target={`btn-sf-soldout-${product.id}`}
+                          data-ai-action={`${product.name} is sold out`}
                           disabled
                           className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-400 cursor-not-allowed"
                         >
@@ -345,6 +430,8 @@ export default function StorefrontView({
             (testOrder || previewMode ? (
               <button
                 type="button"
+                data-ai-target="btn-sf-whatsapp-chat"
+                data-ai-action="Preview WhatsApp chat order message"
                 aria-label={t.chatOnWhatsApp}
                 title={t.chatOnWhatsApp}
                 aria-expanded={sampleChat}
@@ -358,6 +445,8 @@ export default function StorefrontView({
               <a
                 aria-label={t.chatOnWhatsApp}
                 title={t.chatOnWhatsApp}
+                data-ai-target="link-sf-whatsapp-chat"
+                data-ai-action={`Start a WhatsApp chat with ${store.name}`}
                 href={'https://wa.me/' + phone}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -371,6 +460,8 @@ export default function StorefrontView({
           {totalCartCount > 0 && (
             <button
               type="button"
+              data-ai-target="btn-sf-view-cart"
+              data-ai-action="Open shopping cart drawer to send WhatsApp order"
               onClick={handleCartTrigger}
               className="pointer-events-auto flex min-h-12 w-full sm:w-80 min-w-0 items-center justify-between gap-3 rounded-2xl bg-emerald-800 hover:bg-emerald-700 active:scale-98 px-5 py-3 text-start font-bold text-white shadow-2xl transition-all border border-emerald-600/40"
             >
@@ -394,7 +485,7 @@ export default function StorefrontView({
       <footer className="mt-auto py-6 border-t border-slate-200/60 text-center text-xs text-slate-500 space-y-2 bg-white/40">
         <div className="flex flex-wrap items-center justify-center gap-2">
           <span>{copy.powered}</span>
-          <Link href="/" className="font-bold text-slate-800 hover:text-emerald-600">
+          <Link href="/" data-ai-target="nav-sf-powered-home" data-ai-action="Go to KadaLink Home page" className="font-bold text-slate-800 hover:text-emerald-600">
             KadaLink
           </Link>
           {!previewMode && !canManage && (
@@ -402,6 +493,8 @@ export default function StorefrontView({
               <span className="text-slate-300">·</span>
               <Link
                 href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
+                data-ai-target="nav-sf-owner-edit"
+                data-ai-action={`Sign in and edit ${store.name} in dashboard`}
                 className="text-slate-400 hover:text-emerald-700 font-medium transition-colors"
               >
                 {copy.signInToEdit}
@@ -415,7 +508,7 @@ export default function StorefrontView({
               <span className="sr-only">{copy.storeLanguage}</span>
               <select
                 aria-label={copy.storeLanguage}
-                className="min-h-11 rounded-xl border bg-white px-3"
+                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 shadow-2xs"
                 value={locale}
                 onChange={(event) => onLocaleChange(event.target.value as SupportedLanguage)}
               >
@@ -437,10 +530,20 @@ export default function StorefrontView({
         cart={cart}
         store={store}
         onUpdateQuantity={onUpdateQuantity}
+        onClearCart={onClearCart}
         locale={locale}
         testOrder={testOrder || previewMode}
         catalogueNotice={catalogueNotice ? checkout.catalogueChanged : undefined}
       />
+
+      {statusShareOpen && (
+        <AssistantSharePanel
+          store={store}
+          channel="whatsapp_status"
+          autoTrigger={false}
+          onClose={() => setStatusShareOpen(false)}
+        />
+      )}
     </div>
   );
 }

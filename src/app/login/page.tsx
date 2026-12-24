@@ -6,6 +6,7 @@ import { getStoredUser, clearStoredUser } from '@/lib/auth';
 import { GoogleUser } from '@/types';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
+import { LOGIN_EXTRA_COPY } from '@/lib/v1-copy';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import {
   Store,
@@ -16,7 +17,8 @@ import {
   AlertCircle,
   LogOut,
   Info,
-  MessageCircle
+  MessageCircle,
+  Plus
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -24,6 +26,7 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const { lang, isRTL } = useLanguage();
   const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
+  const loginExtra = LOGIN_EXTRA_COPY[lang] || LOGIN_EXTRA_COPY.en;
   const [currentUser, setCurrentUser] = useState<GoogleUser | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [showOAuthHelp, setShowOAuthHelp] = useState(false);
@@ -49,7 +52,7 @@ function LoginContent() {
       {/* Unified Sticky Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
         <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
-          <Link href="/" className="flex items-center gap-2 group shrink-0">
+          <Link href="/" data-ai-target="nav-login-brand-home" data-ai-action="Go to KadaLink Home page" className="flex items-center gap-2 group shrink-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
               <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
             </div>
@@ -65,6 +68,8 @@ function LoginContent() {
             <LanguageSwitcher />
             <Link
               href="/"
+              data-ai-target="nav-login-back-home"
+              data-ai-action="Return to KadaLink Home page"
               className="hidden sm:inline-flex items-center px-3 py-2 text-xs font-bold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-xl whitespace-nowrap transition-colors"
             >
               {d.backHome}
@@ -73,7 +78,7 @@ function LoginContent() {
         </div>
         <div className="flex sm:hidden items-center justify-between px-3 py-1.5 border-t border-slate-100 bg-slate-50/90 text-[11px] font-bold">
           <span className="text-emerald-800">{d.merchantPortal}</span>
-          <Link href="/" className="text-slate-600 hover:text-emerald-700 whitespace-nowrap">
+          <Link href="/" data-ai-target="nav-login-mobile-home" data-ai-action="Return to KadaLink Home page" className="text-slate-600 hover:text-emerald-700 whitespace-nowrap">
             {d.backHome}
           </Link>
         </div>
@@ -107,6 +112,8 @@ function LoginContent() {
               <div className="space-y-2 pt-2">
                 <Link
                   href="/dashboard"
+                  data-ai-target="link-login-dashboard"
+                  data-ai-action="Open My Stores dashboard"
                   className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center justify-center gap-2"
                 >
                   <Store className="w-4 h-4" />
@@ -116,12 +123,18 @@ function LoginContent() {
 
                 <Link
                   href="/onboarding"
+                  data-ai-target="link-login-onboarding"
+                  data-ai-action="Create another WhatsApp store"
                   className="w-full py-2.5 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5"
                 >
+                  <Plus className="w-3.5 h-3.5" />
                   <span>{d.createAnother}</span>
                 </Link>
 
                 <button
+                  type="button"
+                  data-ai-target="btn-login-sign-out"
+                  data-ai-action="Sign out of current seller account"
                   onClick={() => {
                     clearStoredUser();
                     setCurrentUser(null);
@@ -159,6 +172,8 @@ function LoginContent() {
               {/* Real Google OAuth Button */}
               <button
                 type="button"
+                data-ai-target="btn-login-google"
+                data-ai-action="Sign in with Google account"
                 onClick={handleGoogleOAuthRedirect}
                 className="w-full py-3.5 px-4 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 bg-white hover:bg-slate-50 text-slate-900 font-extrabold text-sm shadow-sm transition-all flex items-center justify-center gap-3 cursor-pointer group hover:shadow-md"
               >
@@ -186,19 +201,19 @@ function LoginContent() {
               <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-2 text-xs text-slate-600">
                 <div className="flex items-center gap-2 text-slate-800 font-semibold">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Google-Verified Merchant Authentication</span>
+                  <span>{loginExtra.googleVerifiedTitle}</span>
                 </div>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  KadaLink uses official Google OAuth for merchant login. We never ask for or store passwords.
+                  {loginExtra.googleVerifiedDesc}
                 </p>
                 <div className="grid grid-cols-2 gap-2 pt-1 text-[11px] text-slate-600">
                   <div className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>Instant 1-click access</span>
+                    <span>{loginExtra.instantAccess}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>Secure store control</span>
+                    <span>{loginExtra.secureControl}</span>
                   </div>
                 </div>
               </div>
@@ -218,13 +233,15 @@ function LoginContent() {
 
               {/* Link to Onboarding */}
               <div className="pt-3 text-center text-xs text-slate-500 border-t border-slate-100 space-y-2">
-                <div>First time creating a store?</div>
+                <div>{loginExtra.firstTime}</div>
                 <Link
                   href="/onboarding"
+                  data-ai-target="link-login-start-store"
+                  data-ai-action="Start Store Setup to build a new website"
                   className="inline-flex items-center gap-1.5 py-2 px-4 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl font-bold text-xs transition-colors"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Create your WhatsApp store in 2 mins →</span>
+                  <span>{loginExtra.createIn2Mins}</span>
                 </Link>
               </div>
             </div>
@@ -234,7 +251,7 @@ function LoginContent() {
 
       {/* Footer */}
       <footer className="py-4 text-center text-[11px] text-slate-400">
-        © 2026 KadaLink • WhatsApp Store Builder
+        {loginExtra.footerText}
       </footer>
     </div>
   );

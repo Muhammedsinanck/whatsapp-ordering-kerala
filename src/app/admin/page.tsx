@@ -11,8 +11,6 @@ import AdminUsersPanel from '@/components/AdminUsersPanel';
 import AdminAiLogsPanel from '@/components/AdminAiLogsPanel';
 import {
   ShieldAlert,
-  ShieldCheck,
-  Store as StoreIcon,
   Trash2,
   Plus,
   ExternalLink,
@@ -23,13 +21,9 @@ import {
   AlertTriangle,
   RefreshCw,
   LogOut,
-  Layers,
-  Sparkles,
-  ArrowRight,
   ArrowLeft,
   Eye,
   X,
-  Image as ImageIcon,
   Edit3
 } from 'lucide-react';
 
@@ -391,6 +385,8 @@ export default function AdminPage() {
           <div className="space-y-3 pt-2">
             <a
               href="/api/auth/google"
+              data-ai-target="link-admin-google-signin"
+              data-ai-action="Sign in with Google administrator account"
               className="w-full py-4 px-4 bg-white hover:bg-slate-100 text-slate-900 rounded-2xl font-black text-xs flex items-center justify-center gap-2.5 shadow-lg shadow-white/5 transition-all cursor-pointer"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24">
@@ -420,10 +416,10 @@ export default function AdminPage() {
           </div>
 
           <div className="pt-4 border-t border-slate-800 flex items-center justify-between text-xs text-slate-500">
-            <Link href="/" className="hover:text-slate-300 transition-colors">
+            <Link href="/" data-ai-target="nav-admin-login-home" data-ai-action="Go to KadaLink Home page" className="hover:text-slate-300 transition-colors">
               ← KadaLink Home
             </Link>
-            <Link href="/dashboard" className="hover:text-slate-300 transition-colors">
+            <Link href="/dashboard" data-ai-target="nav-admin-login-dashboard" data-ai-action="Open Seller Dashboard" className="hover:text-slate-300 transition-colors">
               Seller Dashboard →
             </Link>
           </div>
@@ -456,6 +452,8 @@ export default function AdminPage() {
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
+              data-ai-target="btn-admin-back-all-stores"
+              data-ai-action="Return from store editor back to Admin All Stores console"
               onClick={() => setEditingStore(null)}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
             >
@@ -473,6 +471,8 @@ export default function AdminPage() {
           <div className="flex items-center gap-2 shrink-0">
             <a
               href={`/store/${editingStore.slug}`}
+              data-ai-target="link-admin-editor-live-store"
+              data-ai-action={`Open live customer storefront for ${editingStore.name} in new tab`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap"
@@ -482,6 +482,8 @@ export default function AdminPage() {
             </a>
             <button
               type="button"
+              data-ai-target="btn-admin-editor-logout"
+              data-ai-action="Sign out from Admin console"
               onClick={handleLogout}
               title="Sign Out"
               className="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
@@ -533,6 +535,9 @@ export default function AdminPage() {
 
         <div className="flex items-center gap-2 sm:gap-3">
           <button
+            type="button"
+            data-ai-target="btn-admin-upload-product"
+            data-ai-action="Open Direct Product Upload modal in Admin"
             onClick={() => {
               setSelectedStoreId(stores[0]?.id || '');
               setIsAddProductOpen(true);
@@ -546,12 +551,17 @@ export default function AdminPage() {
 
           <Link
             href="/dashboard"
+            data-ai-target="nav-admin-seller-view"
+            data-ai-action="Switch from Admin console to Seller Dashboard"
             className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition-all"
           >
             Seller View
           </Link>
 
           <button
+            type="button"
+            data-ai-target="btn-admin-logout"
+            data-ai-action="Sign out from Admin console"
             onClick={handleLogout}
             title="Sign Out"
             className="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
@@ -570,7 +580,7 @@ export default function AdminPage() {
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
               <span className="font-medium">{actionSuccessMessage}</span>
             </div>
-            <button onClick={() => setActionSuccessMessage('')} className="text-emerald-400 hover:text-emerald-200">
+            <button type="button" data-ai-target="btn-admin-dismiss-toast" data-ai-action="Dismiss Admin action success message" onClick={() => setActionSuccessMessage('')} className="text-emerald-400 hover:text-emerald-200">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -641,6 +651,9 @@ export default function AdminPage() {
               </div>
 
               <button
+                type="button"
+                data-ai-target="btn-admin-refresh-stores"
+                data-ai-action="Refresh Admin customer stores table"
                 onClick={() => fetchAdminData()}
                 title="Refresh stores"
                 className="p-2.5 bg-slate-900 border border-slate-800 rounded-xl hover:bg-slate-800 text-slate-300 transition-colors cursor-pointer"
@@ -693,6 +706,8 @@ export default function AdminPage() {
                                 <span>/store/{store.slug}</span>
                                 <Link
                                   href={`/store/${store.slug}`}
+                                  data-ai-target={`link-admin-slug-${store.slug}`}
+                                  data-ai-action={`Open live storefront for ${store.name} in new tab`}
                                   target="_blank"
                                   className="text-slate-500 hover:text-emerald-400 transition-colors"
                                   title="Open live storefront"
@@ -728,6 +743,9 @@ export default function AdminPage() {
                         <td className="py-3.5 px-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             <button
+                              type="button"
+                              data-ai-target={`btn-admin-edit-store-${store.slug}`}
+                              data-ai-action={`Open Admin store editor for ${store.name}`}
                               onClick={() => openEditStore(store)}
                               className="px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/20 rounded-lg font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
                               title="Edit store details, owner & products"
@@ -737,6 +755,9 @@ export default function AdminPage() {
                             </button>
 
                             <button
+                              type="button"
+                              data-ai-target={`btn-admin-add-item-${store.slug}`}
+                              data-ai-action={`Upload a product directly into ${store.name}`}
                               onClick={() => {
                                 setSelectedStoreId(store.id);
                                 setIsAddProductOpen(true);
@@ -750,6 +771,8 @@ export default function AdminPage() {
 
                             <Link
                               href={`/store/${store.slug}`}
+                              data-ai-target={`link-admin-preview-${store.slug}`}
+                              data-ai-action={`Preview live storefront for ${store.name}`}
                               target="_blank"
                               className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition-colors"
                               title="Preview Store"
@@ -758,6 +781,10 @@ export default function AdminPage() {
                             </Link>
 
                             <button
+                              type="button"
+                              data-ai-target={`btn-admin-delete-store-${store.slug}`}
+                              data-ai-action={`Open confirmation modal to permanently delete ${store.name}`}
+                              data-ai-confirm="true"
                               onClick={() => setDeletingStore(store)}
                               className="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg transition-colors cursor-pointer"
                               title="Delete Store Permanently"
@@ -812,6 +839,8 @@ export default function AdminPage() {
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
+                data-ai-target="btn-admin-delete-store-cancel"
+                data-ai-action="Cancel store deletion and close confirmation modal"
                 onClick={() => setDeletingStore(null)}
                 className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
@@ -819,6 +848,9 @@ export default function AdminPage() {
               </button>
               <button
                 type="button"
+                data-ai-target="btn-admin-delete-store-confirm"
+                data-ai-action="Confirm permanent deletion of selected customer store"
+                data-ai-confirm="true"
                 disabled={isDeleting}
                 onClick={handleConfirmDelete}
                 className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-rose-600/30 transition-all flex items-center gap-1.5 cursor-pointer"
@@ -845,6 +877,9 @@ export default function AdminPage() {
                 </div>
               </div>
               <button
+                type="button"
+                data-ai-target="btn-admin-add-product-close"
+                data-ai-action="Close Direct Product Upload Admin modal"
                 onClick={() => setIsAddProductOpen(false)}
                 className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
               >
@@ -985,6 +1020,8 @@ export default function AdminPage() {
                       <button
                         key={img.name}
                         type="button"
+                        data-ai-target={`btn-admin-preset-${img.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                        data-ai-action={`Select Admin preset image: ${img.name}`}
                         onClick={() => setProductForm({ ...productForm, imageUrl: img.url })}
                         className={`p-1.5 rounded-xl border text-center transition-all cursor-pointer ${
                           productForm.imageUrl === img.url
@@ -1016,6 +1053,8 @@ export default function AdminPage() {
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-800">
                 <button
                   type="button"
+                  data-ai-target="btn-admin-add-product-cancel"
+                  data-ai-action="Cancel and close Admin Direct Product Upload modal"
                   onClick={() => setIsAddProductOpen(false)}
                   className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                 >
@@ -1023,6 +1062,8 @@ export default function AdminPage() {
                 </button>
                 <button
                   type="submit"
+                  data-ai-target="btn-admin-add-product-submit"
+                  data-ai-action="Submit and add uploaded product to selected customer store"
                   disabled={addingProduct || uploadingImage || !selectedStoreId}
                   className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 text-white rounded-xl text-xs font-bold shadow-lg shadow-emerald-600/30 transition-all flex items-center gap-2 cursor-pointer"
                 >

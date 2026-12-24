@@ -1,4 +1,4 @@
-import type { Store } from '@/types';
+import type { OrderItem, Store } from '@/types';
 
 export function normalizePhone(input: string) {
   const raw = input.trim().normalize('NFKC').replace(/[٠-٩۰-۹०-९]/g, char => {
@@ -37,4 +37,118 @@ export function formatPrice(value: number, store: Pick<Store, 'currency' | 'loca
   } catch {
     return (store.currency || '₹') + ' ' + value.toFixed(2);
   }
+}
+
+export function generateOrderNumber(): string {
+  const digits = Math.floor(1000 + Math.random() * 9000);
+  return `KL-${digits}`;
+}
+
+export interface ComputedOrderTotals {
+  resolvedItems: OrderItem[];
+  subtotal: number;
+  deliveryFee: number;
+  deliveryFeeMode: 'flat' | 'free' | 'chat';
+  total: number;
+}
+
+/**
+ * Authoritatively resolves cart items against the live store catalog and computes subtotal,
+ * delivery fee, and order total using the store's configured delivery settings.
+ */
+export function computeOrderTotals(
+  store: Pick<Store, 'products' | 'deliverySettings'>,
+  items: Array<{ productId: string; quantity: number }>,
+  fulfillment: 'delivery' | 'pickup'
+): ComputedOrderTotals {
+  const byId = new Map((store.products || []).map((p) => [p.id, p]));
+  const mergedQuantities = new Map<string, number>();
+
+  for (const item of items) {
+    if (!item || typeof item.productId !== 'string') continue;
+    const qty = Math.floor(Number(item.quantity));
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    const clamped = Math.min(99, (mergedQuantities.get(item.productId) || 0) + qty);
+    mergedQuantities.set(item.productId, clamped);
+  }
+
+  const resolvedItems: OrderItem[] = [];
+  for (const [productId, quantity] of mergedQuantities.entries()) {
+    const product = byId.get(productId);
+    if (!product) {
+      throw new Error(`Product "${productId}" was not found in this store.`);
+    }
+    if (!product.inStock) {
+      throw new Error(`"${product.name}" is currently sold out.`);
+    }
+    resolvedItems.push({
+      productId: product.id,
+      name: product.name,
+      price: Number(product.price),
+      quantity,
+      unit: product.unit || undefined
+    });
+  }
+
+  if (resolvedItems.length === 0) {
+    throw new Error('Add at least one in-stock item to place an order.');
+  }
+
+  const subtotal = Number(
+    resolvedItems.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)
+  );
+  const settings = store.deliverySettings || {
+    method: 'both',
+    feeMode: 'chat',
+    flatFee: 0,
+    freeAboveThreshold: 0
+  };
+  const deliveryFeeMode: 'flat' | 'free' | 'chat' =
+    settings.feeMode === 'flat' || settings.feeMode === 'free' ? settings.feeMode : 'chat';
+
+  let deliveryFee = 0;
+  if (fulfillment === 'delivery' && deliveryFeeMode === 'flat') {
+    const threshold = Number(settings.freeAboveThreshold) || 0;
+    const isFreeAbove = threshold > 0 && subtotal >= threshold;
+    deliveryFee = isFreeAbove ? 0 : Math.max(0, Number(settings.flatFee) || 0);
+  }
+
+  deliveryFee = Number(deliveryFee.toFixed(2));
+  const total = Number((subtotal + deliveryFee).toFixed(2));
+
+  return {
+    resolvedItems,
+    subtotal,
+    deliveryFee,
+    deliveryFeeMode,
+    total
+  };
+}
+
+function parseLocalDateBound(ymd: string | undefined, endOfDay: boolean): number | null {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd.trim())) return null;
+  const [y, m, d] = ymd.trim().split('-').map(Number);
+  const dt = endOfDay
+    ? new Date(y, m - 1, d, 23, 59, 59, 999)
+    : new Date(y, m - 1, d, 0, 0, 0, 0);
+  const ts = dt.getTime();
+  return Number.isFinite(ts) ? ts : null;
+}
+
+/** Client-safe inclusive local YYYY-MM-DD filter for orders. */
+export function filterOrdersByDateRange<T extends { createdAt: string }>(
+  orders: T[],
+  range: { from?: string; to?: string }
+): T[] {
+  const fromTs = parseLocalDateBound(range.from, false);
+  const toTs = parseLocalDateBound(range.to, true);
+  if (fromTs === null && toTs === null) return orders;
+
+  return orders.filter((order) => {
+    const ts = Date.parse(order.createdAt);
+    if (!Number.isFinite(ts)) return false;
+    if (fromTs !== null && ts < fromTs) return false;
+    if (toTs !== null && ts > toTs) return false;
+    return true;
+  });
 }

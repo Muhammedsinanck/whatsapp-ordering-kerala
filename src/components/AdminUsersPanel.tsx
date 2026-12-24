@@ -216,6 +216,8 @@ export default function AdminUsersPanel({
           </div>
           <button
             type="button"
+            data-ai-target="btn-admin-users-refresh"
+            data-ai-action="Refresh registered login users directory"
             onClick={() => void loadUsers()}
             aria-label="Refresh login users"
             className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${ui.btnSecondary}`}
@@ -233,6 +235,8 @@ export default function AdminUsersPanel({
           </span>
           <button
             type="button"
+            data-ai-target="btn-admin-users-dismiss-status"
+            data-ai-action="Dismiss user directory status banner"
             onClick={() => setStatusMessage('')}
             className="opacity-70 hover:opacity-100 cursor-pointer"
           >
@@ -347,6 +351,9 @@ export default function AdminUsersPanel({
                   ) : (
                     <button
                       type="button"
+                      data-ai-target={`btn-admin-delete-user-${u.id}`}
+                      data-ai-action={`Open confirmation dialog to delete user ${u.email}`}
+                      data-ai-confirm="true"
                       onClick={() => {
                         setDeletingUser(u);
                         setDeleteOwnedStores(false);
@@ -407,6 +414,8 @@ export default function AdminUsersPanel({
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
+                data-ai-target="btn-admin-delete-user-cancel"
+                data-ai-action="Cancel user deletion and close modal"
                 onClick={() => setDeletingUser(null)}
                 disabled={deleting}
                 className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${ui.btnSecondary}`}
@@ -415,6 +424,9 @@ export default function AdminUsersPanel({
               </button>
               <button
                 type="button"
+                data-ai-target="btn-admin-delete-user-confirm"
+                data-ai-action="Permanently delete selected user account"
+                data-ai-confirm="true"
                 onClick={() => void handleConfirmDelete()}
                 disabled={deleting}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-60"

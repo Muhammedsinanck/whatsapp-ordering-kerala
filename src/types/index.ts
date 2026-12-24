@@ -105,3 +105,41 @@ export interface OnboardingDraft {
   productPrice: string;
   productPhoto: string;
 }
+
+export type OrderStatus = 'pending' | 'delivered' | 'cancelled';
+
+export type OrderPaymentChannel = 'whatsapp_checkout' | 'razorpay';
+
+export interface OrderItem {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  unit?: string;
+}
+
+export interface Order {
+  id: string;
+  orderNumber: string;
+  storeId: string;
+  storeSlug: string;
+  storeName: string;
+  ownerEmail: string;
+  currency: string;
+  customerName: string;
+  customerPhone: string;
+  fulfillment: 'delivery' | 'pickup';
+  address?: string;
+  notes?: string;
+  sellerNote?: string;
+  paymentMethod: 'chat' | 'upi' | 'cod';
+  paymentChannel: OrderPaymentChannel;
+  items: OrderItem[];
+  subtotal: number;
+  deliveryFee: number;
+  deliveryFeeMode: 'flat' | 'free' | 'chat';
+  total: number;
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+}

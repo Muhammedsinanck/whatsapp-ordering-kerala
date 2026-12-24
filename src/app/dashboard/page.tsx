@@ -10,9 +10,19 @@ import GoogleSignInModal from '@/components/GoogleSignInModal';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import UserProfileMenu from '@/components/UserProfileMenu';
 import SellerStoreEditor from '@/components/SellerStoreEditor';
+import UnifiedOrdersPanel from '@/components/UnifiedOrdersPanel';
+import AssistantSharePanel from '@/components/AssistantSharePanel';
 import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
 import AdminUsersPanel from '@/components/AdminUsersPanel';
+import { emitTourContext } from '@/lib/guided-tour';
 import { useLanguage } from '@/lib/i18n';
+import { subscribeStoresChanged, emitStoresChanged } from '@/lib/store-sync';
+import { buildShareCaption, storePublicUrl } from '@/lib/share-store';
+import {
+  VOICE_PREVIEW_EVENT,
+  getStoredVoicePreview,
+  type VoiceWorkspacePreviewState
+} from '@/lib/voice-preview';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
 import {
   Store as StoreIcon,
@@ -22,7 +32,11 @@ import {
   Check,
   Copy,
   MessageCircle,
-  Shield
+  Shield,
+  Sparkles,
+  ClipboardList,
+  Trash2,
+  AlertTriangle
 } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -33,24 +47,49 @@ export default function DashboardPage() {
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [requestedSlug, setRequestedSlug] = useState('');
-  const [requestedTab, setRequestedTab] = useState<'products' | 'settings' | 'template' | 'ai-usage'>('products');
+  const [requestedTab, setRequestedTab] = useState<'products' | 'share' | 'settings' | 'template' | 'ai-usage'>('products');
+  const [dashboardView, setDashboardView] = useState<'stores' | 'orders'>('stores');
+  const [ordersStoreFilter, setOrdersStoreFilter] = useState('');
+  const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
 
   const [userStores, setUserStores] = useState<Store[]>([]);
   const [currentStore, setCurrentStore] = useState<Store | null>(null);
   const [loading, setLoading] = useState(true);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [saveError, setSaveError] = useState('');
+  const [voicePreview, setVoicePreview] = useState<VoiceWorkspacePreviewState | null>(null);
+  const [statusShareStore, setStatusShareStore] = useState<Store | null>(null);
+  const [deletingStore, setDeletingStore] = useState<Store | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
-  const loadUserStores = async (email: string, slugHint?: string, allowAdminFallback = false) => {
+  const loadUserStores = async (
+    email: string,
+    slugHint?: string,
+    allowAdminFallback = false,
+    openEditor = true
+  ) => {
     try {
-      const res = await fetch(`/api/stores?ownerEmail=${encodeURIComponent(email)}`);
+      const [res, ordersRes] = await Promise.all([
+        fetch(`/api/stores?ownerEmail=${encodeURIComponent(email)}`, { cache: 'no-store' }),
+        fetch('/api/orders', { cache: 'no-store' }).catch(() => null)
+      ]);
       if (!res.ok) throw new Error('Could not load stores');
       const stores: Store[] = await res.json();
       setUserStores(stores);
 
-      if (slugHint) {
+      if (ordersRes && ordersRes.ok) {
+        const ordersData = (await ordersRes.json().catch(() => null)) as {
+          summary?: { pending?: number };
+        } | null;
+        if (ordersData?.summary) {
+          setPendingOrdersCount(Number(ordersData.summary.pending) || 0);
+        }
+      }
+
+      if (slugHint && openEditor) {
         let matched = stores.find((s) => s.slug === slugHint);
         if (!matched && allowAdminFallback) {
           const adminRes = await fetch('/api/admin/stores', { credentials: 'include' });
@@ -74,8 +113,20 @@ export default function DashboardPage() {
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const targetSlug = params?.get('store') || '';
       const targetTab = params?.get('tab') || '';
-      if (targetSlug) setRequestedSlug(targetSlug);
-      if (targetTab === 'products' || targetTab === 'settings' || targetTab === 'template' || targetTab === 'ai-usage') {
+      const targetView = params?.get('view') || '';
+      const isOrdersView = targetView === 'orders';
+      if (isOrdersView) {
+        setDashboardView('orders');
+        if (targetSlug) setOrdersStoreFilter(targetSlug);
+      }
+      if (targetSlug && !isOrdersView) setRequestedSlug(targetSlug);
+      if (
+        targetTab === 'products' ||
+        targetTab === 'share' ||
+        targetTab === 'settings' ||
+        targetTab === 'template' ||
+        targetTab === 'ai-usage'
+      ) {
         setRequestedTab(targetTab);
       }
 
@@ -86,7 +137,7 @@ export default function DashboardPage() {
           setLoading(false);
           return;
         }
-        await loadUserStores(profile.user.email, targetSlug, isPlatformAdmin(profile.user));
+        await loadUserStores(profile.user.email, targetSlug, isPlatformAdmin(profile.user), !isOrdersView);
 
         const rawPending = typeof window !== 'undefined' ? sessionStorage.getItem('kadalink_pending_voice_command') : null;
         if (rawPending) {
@@ -94,7 +145,7 @@ export default function DashboardPage() {
           try {
             const pending = JSON.parse(rawPending) as {
               storeSlug?: string;
-              tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+              tab?: 'products' | 'share' | 'settings' | 'template' | 'ai-usage';
               openAddProductModal?: boolean;
               prefillProduct?: { name?: string; price?: number; unit?: string; category?: string };
             };
@@ -138,23 +189,34 @@ export default function DashboardPage() {
         e as CustomEvent<{
           type?: string;
           storeSlug?: string;
-          tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+          tab?: 'products' | 'share' | 'settings' | 'template' | 'ai-usage';
+          view?: 'stores' | 'orders';
           openAddProductModal?: boolean;
           prefillProduct?: { name?: string; price?: number; unit?: string; category?: string };
         }>
       ).detail;
       if (!detail) return;
+      if (detail.type === 'open_orders') {
+        setCurrentStore(null);
+        setDashboardView('orders');
+        if (detail.storeSlug) setOrdersStoreFilter(detail.storeSlug);
+        return;
+      }
       if (detail.type === 'clear_store') {
         setCurrentStore(null);
+        setDashboardView('stores');
         return;
       }
       if (detail.type === 'open_store' && detail.storeSlug) {
         const nextTab = detail.tab || 'products';
         setRequestedSlug(detail.storeSlug);
         setRequestedTab(nextTab);
-        const found = userStores.find((s) => s.slug === detail.storeSlug);
+        const alreadyShowingStore = currentStore?.slug === detail.storeSlug;
+        const found = alreadyShowingStore
+          ? currentStore
+          : userStores.find((s) => s.slug === detail.storeSlug);
         if (found) {
-          setCurrentStore(found);
+          if (!alreadyShowingStore) setCurrentStore(found);
           setTimeout(() => {
             window.dispatchEvent(
               new CustomEvent('kadalink-voice-command', {
@@ -191,7 +253,17 @@ export default function DashboardPage() {
     };
     window.addEventListener('kadalink-voice-command', onVoiceCommand);
     return () => window.removeEventListener('kadalink-voice-command', onVoiceCommand);
-  }, [user, userStores]);
+  }, [user, userStores, currentStore]);
+
+  useEffect(() => {
+    setVoicePreview(getStoredVoicePreview());
+    const onPreview = (e: Event) => {
+      const detail = (e as CustomEvent<VoiceWorkspacePreviewState>).detail;
+      setVoicePreview(detail?.active ? detail : null);
+    };
+    window.addEventListener(VOICE_PREVIEW_EVENT, onPreview);
+    return () => window.removeEventListener(VOICE_PREVIEW_EVENT, onPreview);
+  }, []);
 
   useEffect(() => {
     window.dispatchEvent(
@@ -200,22 +272,54 @@ export default function DashboardPage() {
   }, [currentStore?.slug]);
 
   useEffect(() => {
-    const refresh = () => {
-      if (!user) return;
+    emitTourContext({
+      isSignedIn: Boolean(user),
+      hasStores: userStores.length > 0,
+      dashboardView: currentStore ? 'editor' : dashboardView,
+      editorTab: requestedTab
+    });
+  }, [user, userStores.length, currentStore, dashboardView, requestedTab]);
+
+  useEffect(() => {
+    return subscribeStoresChanged(({ updatedStores, removedSlugs }) => {
+      if (removedSlugs?.length) {
+        const gone = new Set(removedSlugs);
+        setUserStores((prev) => prev.filter((s) => !gone.has(s.slug)));
+        if (currentStore && gone.has(currentStore.slug)) setCurrentStore(null);
+      }
+
+      if (Array.isArray(updatedStores) && updatedStores.length > 0) {
+        const byId = new Map(updatedStores.map((s) => [s.id, s]));
+        const bySlug = new Map(updatedStores.map((s) => [s.slug, s]));
+        setUserStores((prev) => {
+          const known = new Set(prev.map((s) => s.id));
+          const additions = updatedStores.filter((s) => !known.has(s.id));
+          return [...additions, ...prev.map((s) => byId.get(s.id) || bySlug.get(s.slug) || s)];
+        });
+        setCurrentStore((prev) => (prev ? byId.get(prev.id) || bySlug.get(prev.slug) || prev : prev));
+        return;
+      }
+      if (removedSlugs?.length || !user) return;
+
       void fetch(`/api/stores?ownerEmail=${encodeURIComponent(user.email)}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((stores: Store[] | null) => {
+        .then(async (stores: Store[] | null) => {
           if (!stores) return;
           setUserStores(stores);
           if (currentStore) {
-            const refreshed = stores.find((s) => s.id === currentStore.id);
+            let refreshed = stores.find((s) => s.id === currentStore.id);
+            if (!refreshed && isPlatformAdmin(user)) {
+              const adminRes = await fetch('/api/admin/stores', { credentials: 'include' });
+              if (adminRes.ok) {
+                const adminData = (await adminRes.json()) as { stores?: Store[] };
+                refreshed = adminData.stores?.find((s) => s.id === currentStore.id);
+              }
+            }
             setCurrentStore(refreshed || null);
           }
         })
         .catch(() => {});
-    };
-    window.addEventListener('kadalink-stores-changed', refresh);
-    return () => window.removeEventListener('kadalink-stores-changed', refresh);
+    });
   }, [user, currentStore]);
 
   const handleSaveStore = async (updatedStore?: Store) => {
@@ -248,6 +352,32 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDeleteStore = async (target: Store) => {
+    setDeletingBusy(true);
+    setDeleteError('');
+    try {
+      const res = await fetch('/api/stores/' + encodeURIComponent(target.slug), {
+        method: 'DELETE'
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || 'Could not delete store');
+      }
+      setUserStores((prev) => prev.filter((s) => s.id !== target.id && s.slug !== target.slug));
+      if (currentStore?.id === target.id || currentStore?.slug === target.slug) {
+        setCurrentStore(null);
+      }
+      setDeletingStore(null);
+      emitStoresChanged({ removedSlugs: [target.slug] });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not delete store. Please try again.';
+      setDeleteError(msg);
+      throw err;
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
   if (loading) {
     return (
       <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
@@ -265,7 +395,7 @@ export default function DashboardPage() {
       <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col">
         <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
           <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
-            <Link href="/" className="flex items-center gap-2 shrink-0">
+            <Link href="/" data-ai-target="nav-home" data-ai-action="Go to KadaLink Home page" className="flex items-center gap-2 shrink-0">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
                 <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
               </div>
@@ -273,7 +403,18 @@ export default function DashboardPage() {
                 Kada<span className="text-emerald-600">Link</span>
               </span>
             </Link>
-            <LanguageSwitcher />
+            <div className="flex items-center gap-2">
+              <LanguageSwitcher />
+              <button
+                type="button"
+                data-ai-target="nav-dash-login-btn"
+                data-ai-action="Open Seller Login modal"
+                onClick={() => setIsAuthModalOpen(true)}
+                className="inline-flex items-center px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+              >
+                {d.signInBtn}
+              </button>
+            </div>
           </div>
         </header>
         <div className="flex-1 flex items-center justify-center p-4">
@@ -285,6 +426,8 @@ export default function DashboardPage() {
             <p className="text-xs text-slate-600 leading-relaxed">{d.signInSub}</p>
             <button
               type="button"
+              data-ai-target="btn-dashboard-signin"
+              data-ai-action="Open Google sign-in modal to view your stores"
               onClick={() => setIsAuthModalOpen(true)}
               className="w-full py-3.5 px-4 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
             >
@@ -297,6 +440,7 @@ export default function DashboardPage() {
           onClose={() => setIsAuthModalOpen(false)}
           nextPath={requestedSlug ? `/dashboard?store=${encodeURIComponent(requestedSlug)}` : '/dashboard'}
           onSuccess={(u) => {
+            setLoading(true);
             setUser(u);
             void loadUserStores(u.email, requestedSlug, isPlatformAdmin(u));
           }}
@@ -308,10 +452,10 @@ export default function DashboardPage() {
   // Store list view
   if (!currentStore) {
     return (
-      <main dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50">
+      <main dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen w-full max-w-full bg-slate-50 pb-32 sm:pb-10 overflow-x-clip">
         <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 sm:px-6 h-14 sm:h-16">
-            <Link href="/" className="flex items-center gap-2 shrink-0">
+            <Link href="/" data-ai-target="nav-home" data-ai-action="Go to KadaLink Home page" className="flex items-center gap-2 shrink-0">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
                 <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
               </div>
@@ -319,11 +463,13 @@ export default function DashboardPage() {
                 Kada<span className="text-emerald-600">Link</span>
               </span>
             </Link>
-            <div className="flex items-center gap-2 text-xs sm:text-sm shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm shrink-0">
               <LanguageSwitcher />
               {isPlatformAdmin(user) && (
                 <Link
                   href="/admin"
+                  data-ai-target="nav-admin"
+                  data-ai-action="Open Admin console"
                   className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-bold transition-all"
                 >
                   <Shield className="w-3.5 h-3.5" />
@@ -342,20 +488,73 @@ export default function DashboardPage() {
           </div>
         </header>
 
-        <div className="mx-auto max-w-4xl space-y-5 p-4 sm:py-9">
+        <div data-ai-target="page-dashboard" className="mx-auto max-w-4xl space-y-5 p-4 sm:py-9">
+          {/* Segmented Switcher: My Stores vs Unified Orders Dashboard */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-2xl font-extrabold text-slate-900">{d.yourStoresTitle}</h1>
-              <p className="text-xs text-slate-500">{d.yourStoresSub}</p>
+            <div className="inline-flex items-center gap-1 rounded-2xl bg-slate-200/70 p-1">
+              <button
+                type="button"
+                data-ai-target="tab-dashboard-stores"
+                data-ai-action="Switch to My Stores list view"
+                onClick={() => setDashboardView('stores')}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition-all cursor-pointer ${
+                  dashboardView === 'stores'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <StoreIcon className="w-3.5 h-3.5 text-emerald-700" />
+                <span>
+                  {d.yourStoresTab} ({userStores.length})
+                </span>
+              </button>
+              <button
+                type="button"
+                data-ai-target="tab-dashboard-orders"
+                data-ai-action="Switch to Unified Orders Dashboard across all stores"
+                onClick={() => setDashboardView('orders')}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition-all cursor-pointer ${
+                  dashboardView === 'orders'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-emerald-700" />
+                <span>{d.ordersTab}</span>
+                {pendingOrdersCount > 0 && (
+                  <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-black text-slate-950">
+                    {pendingOrdersCount}
+                  </span>
+                )}
+              </button>
             </div>
-            <Link
-              href="/onboarding"
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2.5 font-bold shadow-xs transition-all"
-            >
-              <Plus size={18} />
-              <span>{d.createNewStore}</span>
-            </Link>
+
+            {(userStores.length > 0 || dashboardView === 'orders') && (
+              <Link
+                href="/onboarding"
+                data-ai-target="cta-new-store"
+                data-ai-action="Open Store Setup wizard to create a new store"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-xs font-bold shadow-xs transition-all"
+              >
+                <Plus size={16} />
+                <span>{d.createNewStore}</span>
+              </Link>
+            )}
           </div>
+
+          {dashboardView === 'orders' ? (
+            <UnifiedOrdersPanel
+              stores={userStores}
+              initialStoreSlug={ordersStoreFilter}
+              onGoToStores={() => setDashboardView('stores')}
+              onSummaryChange={(sum) => setPendingOrdersCount(sum.pending)}
+            />
+          ) : (
+            <>
+              <div>
+                <h1 className="text-2xl font-extrabold text-slate-900">{d.yourStoresTitle}</h1>
+                <p className="text-xs text-slate-500">{d.yourStoresSub}</p>
+              </div>
 
           {userStores.length === 0 && (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-4">
@@ -368,6 +567,8 @@ export default function DashboardPage() {
               </div>
               <Link
                 href="/onboarding"
+                data-ai-target="cta-empty-new-store"
+                data-ai-action="Start Store Setup to create your first WhatsApp store"
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-6 py-2.5 font-bold shadow-xs transition-all"
               >
                 <Plus size={18} />
@@ -378,15 +579,36 @@ export default function DashboardPage() {
 
           <div className="grid grid-cols-1 gap-4">
             {userStores.map((store) => {
-              const storeUrl =
-                typeof window !== 'undefined' ? `${window.location.origin}/store/${store.slug}` : `/store/${store.slug}`;
-              const shareText = encodeURIComponent(`Browse ${store.name} & order on WhatsApp: ${storeUrl}`);
+              const storeUrl = storePublicUrl(store);
+              const shareText = encodeURIComponent(buildShareCaption(store, storeUrl));
               const theme = TEMPLATES[store.templateId] || TEMPLATES['modern-minimal'];
+              const stagedForStore = voicePreview?.stagedActions.filter(
+                (a) => 'storeSlug' in a && a.storeSlug === store.slug
+              );
+              const pendingDelete = Boolean(stagedForStore?.some((a) => a.type === 'delete_store'));
+              const pendingEdit = !pendingDelete && Boolean(stagedForStore?.length);
               return (
                 <article
                   key={store.id}
-                  className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs hover:shadow-md transition-all space-y-4"
+                  id={`store-card-${store.slug}`}
+                  aria-label={pendingDelete ? `${store.name} \u2013 pending deletion` : undefined}
+                  className={`relative rounded-3xl border bg-white p-5 shadow-xs transition-all space-y-4 ${
+                    pendingDelete
+                      ? 'border-2 border-rose-500 bg-rose-50/50 ring-4 ring-rose-400/25 shadow-lg'
+                      : pendingEdit
+                      ? 'border-2 border-amber-400 bg-amber-50/40 ring-4 ring-amber-300/25 shadow-lg'
+                      : 'border-slate-200 hover:shadow-md'
+                  }`}
                 >
+                  {(pendingDelete || pendingEdit) && (
+                    <span
+                      className={`absolute -top-3 left-5 rounded-full px-3 py-1 text-[10px] font-black uppercase shadow ${
+                        pendingDelete ? 'bg-rose-600 text-white' : 'bg-amber-400 text-slate-950'
+                      }`}
+                    >
+                      {pendingDelete ? 'Delete \u00B7 waiting for your OK' : 'AI changes pending'}
+                    </span>
+                  )}
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -407,7 +629,7 @@ export default function DashboardPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-600">
                       <span className="rounded-xl bg-slate-100 px-2.5 py-1">
                         {store.products.length} {store.products.length === 1 ? d.productSingle : d.productPlural}
                       </span>
@@ -415,92 +637,183 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                     <button
                       type="button"
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
+                      data-ai-target={`btn-manage-${store.slug}`}
+                      data-ai-action={`Open editor for ${store.name} to manage products, settings, and theme`}
+                      className="col-span-2 sm:col-span-1 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 sm:px-4 py-2 text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
                       onClick={() => setCurrentStore(store)}
                     >
-                      <Edit className="w-3.5 h-3.5" />
-                      <span>{d.manageStore}</span>
+                      <Edit className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{d.manageStore}</span>
                     </button>
 
                     <Link
                       href={`/store/${store.slug}`}
+                      data-ai-target={`btn-view-live-${store.slug}`}
+                      data-ai-action={`Open live customer website for ${store.name}`}
                       target="_blank"
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition-colors"
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 sm:px-4 py-2 text-xs font-bold text-slate-800 transition-colors min-w-0"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>{d.openStore}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{d.openStore}</span>
                     </Link>
 
                     <button
                       type="button"
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-800 transition-colors cursor-pointer"
+                      data-ai-target={`btn-copy-store-${store.slug}`}
+                      data-ai-action={`Copy public link for ${store.name}`}
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 sm:px-4 py-2 text-xs font-bold text-slate-800 transition-colors cursor-pointer min-w-0"
                       onClick={() =>
                         navigator.clipboard.writeText(storeUrl).then(() => {
-                          setCopiedLink(true);
-                          setTimeout(() => setCopiedLink(false), 2000);
+                          setCopiedSlug(store.slug);
+                          setTimeout(() => setCopiedSlug(null), 2000);
                         })
                       }
                     >
-                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedLink ? d.copied : d.copyLink}</span>
+                      {copiedSlug === store.slug ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">{copiedSlug === store.slug ? d.copied : d.copyLink}</span>
                     </button>
 
                     <a
                       href={`https://wa.me/?text=${shareText}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366]/25 border border-[#25D366]/30 px-4 py-2 text-xs font-bold text-emerald-900 transition-colors"
+                      data-ai-target={`btn-share-whatsapp-${store.slug}`}
+                      data-ai-action={`Share ${store.name} link with friends on WhatsApp`}
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#25D366]/15 hover:bg-[#25D366]/25 border border-[#25D366]/30 px-3 sm:px-4 py-2 text-xs font-bold text-emerald-900 transition-colors min-w-0"
                     >
-                      <MessageCircle className="w-3.5 h-3.5 text-[#1fb958]" />
-                      <span>{d.shareWhatsapp}</span>
+                      <MessageCircle className="w-3.5 h-3.5 text-[#1fb958] shrink-0" />
+                      <span className="truncate">{d.shareWhatsapp}</span>
                     </a>
+
+                    <button
+                      type="button"
+                      data-ai-target={`btn-share-status-${store.slug}`}
+                      data-ai-action={`Put ${store.name} website link as WhatsApp Status`}
+                      onClick={() => setStatusShareStore(store)}
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-3 sm:px-4 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer min-w-0"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span className="truncate">WhatsApp Status</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-ai-target={`btn-delete-store-${store.slug}`}
+                      data-ai-action={`Delete store ${store.name}`}
+                      data-ai-confirm="true"
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeletingStore(store);
+                      }}
+                      aria-label={`${d.deleteStore}: ${store.name}`}
+                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-2 text-xs font-bold text-rose-700 transition-colors cursor-pointer min-w-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{d.delete}</span>
+                    </button>
                   </div>
                 </article>
               );
             })}
           </div>
 
-          {userStores.length > 0 && (
-            <div className="pt-2">
-              <Link
-                href="/onboarding"
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 px-4 py-2 font-bold transition-colors"
-              >
-                <Plus size={18} />
-                <span>{d.newStoreBtn}</span>
-              </Link>
-            </div>
-          )}
-
-          {/* AI Token Usage Analysis */}
-          <div className="pt-2">
-            <AiTokenUsagePanel
-              defaultScope="mine"
-              allowScopeToggle={isPlatformAdmin(user)}
-            />
-          </div>
-
-          {/* Admin-only Login Users Directory & Deletion */}
+          {/* Admin-only Token Usage & Login Users Directory */}
           {isPlatformAdmin(user) && (
-            <div className="pt-2">
-              <AdminUsersPanel theme="light" />
-            </div>
+            <>
+              <div className="pt-2">
+                <AiTokenUsagePanel defaultScope="mine" allowScopeToggle />
+              </div>
+              <div className="pt-2">
+                <AdminUsersPanel theme="light" />
+              </div>
+            </>
+          )}
+            </>
           )}
         </div>
+        {statusShareStore && (
+          <AssistantSharePanel
+            store={statusShareStore}
+            channel="whatsapp_status"
+            onClose={() => setStatusShareStore(null)}
+          />
+        )}
+
+        {deletingStore && (
+          <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={d.deleteStoreTitle}
+              className="w-full max-w-md rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-rose-200 space-y-4 animate-scaleUp"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-base font-black text-slate-900">{d.deleteStoreTitle}</h2>
+                  <p className="text-xs font-bold text-slate-800 mt-0.5 truncate">
+                    {deletingStore.name} (/store/{deletingStore.slug})
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{d.deleteStoreDesc}</p>
+                </div>
+              </div>
+
+              {deleteError && (
+                <p role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {deleteError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  data-ai-target="btn-delete-store-cancel"
+                  data-ai-action="Cancel deleting store and keep it"
+                  disabled={deletingBusy}
+                  onClick={() => {
+                    setDeletingStore(null);
+                    setDeleteError('');
+                  }}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+                >
+                  {d.cancel}
+                </button>
+                <button
+                  type="button"
+                  data-ai-target="btn-delete-store-confirm"
+                  data-ai-action={`Confirm permanently deleting ${deletingStore.name}`}
+                  data-ai-confirm="true"
+                  disabled={deletingBusy}
+                  onClick={() => void handleDeleteStore(deletingStore).catch(() => {})}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{deletingBusy ? d.deleting : d.deleteStoreConfirm}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     );
   }
 
   // Active store editor view
   return (
-    <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-50 flex flex-col overflow-x-clip">
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link href="/" className="flex items-center gap-2 shrink-0">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Link href="/" data-ai-target="nav-home" data-ai-action="Go to KadaLink Home page" className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-green-500 flex items-center justify-center text-white shadow-md shadow-emerald-500/20">
                 <MessageCircle className="w-4 h-4 sm:w-5 sm:h-5 fill-white" />
               </div>
@@ -511,6 +824,8 @@ export default function DashboardPage() {
             <span className="text-slate-300 hidden md:inline">/</span>
             <button
               type="button"
+              data-ai-target="btn-back-all-stores"
+              data-ai-action="Return to the All Stores dashboard list"
               onClick={() => setCurrentStore(null)}
               className="hidden md:inline-flex items-center px-2.5 py-1.5 rounded-xl hover:bg-slate-100 font-bold text-emerald-800 text-xs sm:text-sm cursor-pointer whitespace-nowrap"
             >
@@ -523,6 +838,8 @@ export default function DashboardPage() {
             {isPlatformAdmin(user) && (
               <Link
                 href="/admin"
+                data-ai-target="nav-admin"
+                data-ai-action="Open Admin console"
                 className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 rounded-xl text-xs font-bold transition-all"
               >
                 <Shield className="w-3.5 h-3.5" />
@@ -532,11 +849,14 @@ export default function DashboardPage() {
 
             <a
               href={`/store/${currentStore.slug}`}
+              data-ai-target={`btn-view-live-${currentStore.slug}`}
+              data-ai-action={`Open live customer storefront for ${currentStore.name}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
+              aria-label={d.liveStore}
+              className="inline-flex items-center gap-1 px-2 sm:px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] sm:text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
             >
-              <span className="max-w-[78px] sm:max-w-none truncate">{d.liveStore}</span>
+              <span className="hidden min-[420px]:inline max-w-[78px] sm:max-w-none truncate">{d.liveStore}</span>
               <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             </a>
 
@@ -553,26 +873,29 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex md:hidden items-center justify-between gap-2 overflow-x-auto no-scrollbar px-3 py-2 border-t border-slate-100 bg-slate-50/90 text-[11px] font-bold">
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
+              data-ai-target="btn-back-all-stores"
+              data-ai-action="Return to the All Stores dashboard list"
               onClick={() => setCurrentStore(null)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>← {d.seeYourStores}</span>
             </button>
-            <span className="text-slate-600 font-semibold truncate max-w-[160px]">
+            <span className="text-slate-600 font-semibold truncate">
               {currentStore.name}
             </span>
           </div>
         </div>
       </header>
 
-      <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1">
+      <div className="max-w-6xl w-full min-w-0 mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-24 sm:py-6 flex-1">
         <SellerStoreEditor
           store={currentStore}
           onChangeStore={setCurrentStore}
           onSaveStore={handleSaveStore}
+          onDeleteStore={handleDeleteStore}
           saving={saving}
           saveSuccess={saveSuccess}
           saveError={saveError}

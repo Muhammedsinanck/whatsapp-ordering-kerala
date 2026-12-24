@@ -100,6 +100,18 @@ export async function PUT(request: NextRequest, { params }: Context) {
         body.templateId && body.templateId in TEMPLATES ? body.templateId : store.templateId;
       const nextLocale: SupportedLanguage =
         body.locale && VALID_LOCALES.has(body.locale) ? body.locale : (store.locale || 'en');
+      const nextCountry =
+        typeof body.country === 'string' && /^[A-Z]{2}$/i.test(body.country.trim())
+          ? body.country.trim().toUpperCase()
+          : store.country;
+      const nextCurrency =
+        typeof body.currency === 'string' && /^[A-Z]{3}$/i.test(body.currency.trim())
+          ? body.currency.trim().toUpperCase()
+          : store.currency;
+      const nextUpiId =
+        typeof body.upiId === 'string' ? body.upiId.trim().slice(0, 120) : store.upiId;
+      const nextUpiName =
+        typeof body.upiName === 'string' ? body.upiName.trim().slice(0, 100) : store.upiName;
 
       const updated = await saveStore({
         ...store,
@@ -112,6 +124,10 @@ export async function PUT(request: NextRequest, { params }: Context) {
         bannerUrl: body.bannerUrl !== undefined ? sanitizeImageUrl(body.bannerUrl, '') : store.bannerUrl,
         templateId: nextTemplateId,
         locale: nextLocale,
+        country: nextCountry,
+        currency: nextCurrency,
+        upiId: nextUpiId,
+        upiName: nextUpiName,
         deliverySettings: sanitizeDeliverySettings(body.deliverySettings, store.deliverySettings),
         products: sanitizeProducts(body.products, store.products)
       });

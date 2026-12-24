@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { list, put } from '@vercel/blob';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
+import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
 
 export type AiUsageKind = 'assistant' | 'image';
 
 export type AiProviderId =
+  | 'kado'
   | 'gemini'
   | 'groq'
   | 'built-in'
@@ -114,6 +116,7 @@ const MAX_STORED_EVENTS = 2500;
 const CACHE_TTL_MS = 10_000;
 
 const MODEL_PRICING_USD_PER_1M: Record<string, { input: number; output: number }> = {
+  kado: { input: 0, output: 0 }, // Kado ad-subsidized / workspace gateway
   groq: { input: 0.59, output: 0.79 }, // llama-3.3-70b-versatile standard rate
   'gemini-lite': { input: 0.1, output: 0.4 }, // Gemini Flash-Lite
   gemini: { input: 0.3, output: 2.5 }, // Gemini Flash
@@ -137,7 +140,11 @@ export function calculateAiCost(params: {
   let usd = 0;
   if (params.provider === 'cloudflare-flux') {
     usd = imageCount * CLOUDFLARE_FLUX_USD_PER_IMAGE;
-  } else if (params.provider === 'pollinations-flux' || params.provider === 'built-in') {
+  } else if (
+    params.provider === 'pollinations-flux' ||
+    params.provider === 'built-in' ||
+    params.provider === 'kado'
+  ) {
     usd = 0;
   } else if (params.provider === 'gemini') {
     const isLite = params.model.toLowerCase().includes('lite');
@@ -172,7 +179,7 @@ let lastSync = 0;
 let usageWriteQueue = Promise.resolve();
 
 function hasBlobToken(): boolean {
-  return Boolean(!process.env.KADALINK_DATA_DIR && process.env.BLOB_READ_WRITE_TOKEN);
+  return isBlobAvailable();
 }
 
 function ensureLocalDir(): void {
@@ -223,10 +230,10 @@ export async function getAllAiUsageEvents(): Promise<AiUsageEvent[]> {
   if (hasBlobToken()) {
     try {
       const vaultPath = getVaultBlobPath('ai-usage');
-      const { blobs } = await list({ prefix: vaultPath });
+      const { blobs } = await withBlobTimeout(list({ prefix: vaultPath }), 'ai-usage list');
       const encryptedBlob = blobs.find((b) => b.pathname === vaultPath);
       if (encryptedBlob) {
-        const res = await fetch(encryptedBlob.url, { cache: 'no-store' });
+        const res = await withBlobTimeout(fetch(encryptedBlob.url, { cache: 'no-store' }), 'ai-usage fetch');
         if (res.ok) {
           const decrypted = decryptVaultPayload<AiUsageEvent[]>(await res.text());
           if (Array.isArray(decrypted)) {
@@ -238,7 +245,7 @@ export async function getAllAiUsageEvents(): Promise<AiUsageEvent[]> {
         }
       }
     } catch (err) {
-      console.warn('Vercel Blob read error for AI usage, using local:', err);
+      reportBlobFailure('ai-usage read', err);
     }
   }
 
@@ -280,9 +287,9 @@ export async function recordAiUsageEvent(
 
     if (hasBlobToken()) {
       try {
-        await writeEncryptedAiUsageBlob(updated);
+        await withBlobTimeout(writeEncryptedAiUsageBlob(updated), 'ai-usage write', BLOB_WRITE_TIMEOUT_MS);
       } catch (err) {
-        console.error('Failed to sync AI usage to Vercel Blob:', err);
+        reportBlobFailure('ai-usage write', err);
       }
     }
   };
@@ -533,6 +540,14 @@ export function buildAiUsageAnalysis(
     pricingRef: {
       usdToInr: USD_TO_INR,
       models: [
+        {
+          id: 'kado',
+          label: 'Kado AI Gateway',
+          unit: '1M tokens',
+          inputUsd: 0,
+          outputUsd: 0,
+          note: 'Ad-subsidized / free daily tier via api.kado.so (₹0 platform token cost)',
+        },
         {
           id: 'gemini-lite',
           label: 'Gemini Flash-Lite',

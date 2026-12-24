@@ -1,3 +1,13 @@
+import {
+  getModelQuotaCooldown,
+  getQuotaCooldown,
+  isQuotaExhaustedError,
+  markModelQuotaExhausted,
+  parseRetryAfterSeconds
+} from '@/lib/ai-quota';
+
+export const IMAGE_PROMPT_ENHANCER_MODEL = 'gemini-3.5-flash-lite';
+
 /** Visual descriptions for regional Indian / Kerala / ecommerce items so diffusion models render crisp, accurate studio photos. */
 const REGIONAL_VISUAL_HINTS: Array<{ match: RegExp; visual: string }> = [
   {
@@ -41,33 +51,90 @@ const REGIONAL_VISUAL_HINTS: Array<{ match: RegExp; visual: string }> = [
       'chilled tender coconut cream dessert garnished with soft translucent coconut jelly cubes and pistachio slivers in an aesthetic ceramic dish'
   },
   {
+    match: /\bbiryani|biriyani|mandi|kuzhimanthi\b/i,
+    visual:
+      'steaming aromatic South Indian Malabar biryani with fluffy saffron-kissed jeerakasala rice, tender spiced roasted pieces, caramelized golden shallots, cashews, and fresh mint leaves served in a gleaming handcrafted brass handi on a bright linen table'
+  },
+  {
+    match: /\bpizza\b/i,
+    visual:
+      'freshly wood-fired artisan pizza with blistered golden crust, melted mozzarella cheese, vibrant heirloom tomato sauce, and crisp fresh basil leaves on a clean pale oak paddle under bright natural cafe daylight'
+  },
+  {
+    match: /\b(?:banana\s*chips|chips|mixture|murukku|snack)\b/i,
+    visual:
+      'crisp golden-yellow Kerala Nendran banana chips thinly sliced and gleaming lightly with pure coconut oil, piled neatly in an artisanal ceramic bowl beside a fresh curry leaf on a bright warm tabletop'
+  },
+  {
+    match: /\b(?:kanchipuram|kanjeevaram|banarasi|silk\s*saree|silk\s*sari)\b/i,
+    visual:
+      'authentic luxury handwoven Kanchipuram pure mulberry silk saree in rich jewel tones neatly folded and softly pleated to showcase an intricate shimmering pure gold zari temple border and woven pallu, displayed cleanly on a bright warm ivory linen boutique table with crisp silk thread sheen'
+  },
+  {
     match: /\bkasavu|kerala\s*saree\b/i,
     visual:
-      'authentic handwoven off-white ivory cotton Kerala Kasavu saree neatly folded showing a gleaming pure gold zari border on a warm teak wood boutique surface, crisp natural cotton weave visible'
+      'authentic handwoven off-white ivory cotton Kerala Kasavu saree neatly folded showing a gleaming pure gold zari border on a bright warm teak wood boutique surface, crisp natural cotton weave visible'
   },
   {
     match: /\b(?:saree|sari)\b/i,
     visual:
-      'luxuriously folded Indian handloom saree displaying intricate woven border patterns and drape texture arranged neatly on a warm neutral linen boutique display table, crisp natural thread detail, NO raw cotton bolls or floating spheres'
+      'luxuriously folded Indian handloom silk and cotton saree displaying intricate woven zari border patterns and graceful pleat drape arranged neatly on a bright warm neutral linen boutique display table, crisp natural thread detail'
   },
   {
     match: /\b(?:kurti|kurta|dupatta|dress|apparel|shirt|blouse)\b/i,
     visual:
-      'neatly folded or softly draped Indian boutique cotton garment showing tailored embroidery and natural handloom weave on a warm light wood counter, minimalist studio fashion still life'
+      'neatly folded and softly draped Indian boutique cotton garment showing fine tailored embroidery and crisp natural handloom weave on a bright warm light teak wood boutique counter'
   },
   {
     match: /\b(?:handloom|cotton\s+fabric|fabric|material|textile|cloth|loom|mundu)\b/i,
     visual:
-      'rolled and neatly folded bolts of richly textured Indian handloom woven cotton fabric stacked gracefully on an artisanal wooden boutique counter, crisp warp-and-weft thread detail, soft boutique daylight, NOT raw cotton balls'
+      'neatly folded stacks and rolled bolts of richly textured Indian handloom woven cotton cloth in warm indigo, cream, and earthy stripes arranged on an artisanal light teak wood boutique counter, crisp warp-and-weft textile weave, bright boutique daylight'
   },
   {
     match: /\bnettipattam\b/i,
     visual:
-      'ornate traditional Kerala handcrafted golden Nettipattam elephant forehead ornament with intricate metallic embossed crescents and red silk tassels'
+      'ornate traditional Kerala handcrafted golden Nettipattam elephant forehead ornament with intricate metallic embossed crescents and red silk tassels on a bright cream linen surface'
+  },
+  {
+    match: /\b(?:jewel|earring|jhumka|necklace|bangle|bracelet|ring|anklet)\b/i,
+    visual:
+      'handcrafted Indian boutique gold-toned statement jewellery piece resting elegantly on a sunlit pale travertine stone pedestal, crisp metallic luster and fine filigree craftsmanship in sharp macro focus'
+  },
+  {
+    match: /\b(?:chocolate\s*cake|truffle\s*cake|cake|brownie|pastry|cupcake|cookie)\b/i,
+    visual:
+      'gourmet freshly baked artisan dessert with rich glossy chocolate ganache and fine tender crumb texture plated on a bright matte ceramic dessert plate on a sunlit pale cafe counter'
+  },
+  {
+    match: /\b(?:coffee|tea|honey|ghee|coconut\s*oil)\b/i,
+    visual:
+      'artisanal clear glass jar or minimalist kraft pouch of pure small-batch Indian pantry craft product resting cleanly on bright pale travertine stone beside natural botanical garnishes under crisp morning studio light'
+  },
+  {
+    match: /\b(?:pickle|achar|masala|spice)\b/i,
+    visual:
+      'artisanal clear glass jar of traditional homemade Indian spice blend or oil-rich mango pickle with gleaming ceramic spoon beside fresh whole spices on a bright warm stone surface'
+  },
+  {
+    match: /\b(?:soap|serum|skincare|aloe|oil|mask)\b/i,
+    visual:
+      'minimalist apothecary amber glass dropper bottle or hand-cut natural botanical soap bar resting on bright travertine stone beside a fresh green leaf under crisp morning window light'
   }
 ];
 
-/** Builds a high-clarity commercial studio photography prompt calibrated for diffusion models. */
+export const DEFAULT_NEGATIVE_PROMPT =
+  'dark muddy shadows, underexposed, raw cotton bolls, fluffy cotton fibers, abstract blobs, blurry, out of focus, low resolution, pixelated, jpeg artifacts, distorted geometry, watermark, signature, text overlay, price tag, logo, human hands, cluttered background, cartoon, 3d render, illustration';
+
+function stripNegativePhrasing(text: string): string {
+  return text
+    .replace(/\b(?:no|not|never|without)\s+(?:raw\s+cotton[^,.;]*|floating[^,.;]*|abstract[^,.;]*|text[^,.;]*|labels?[^,.;]*|watermarks?[^,.;]*|hands?[^,.;]*|blur[^,.;]*)/gi, '')
+    .replace(/\s*,\s*,+/g, ',')
+    .replace(/\s+/g, ' ')
+    .replace(/[,\s]+$/g, '')
+    .trim();
+}
+
+/** Builds a high-clarity commercial studio photography prompt calibrated for FLUX.2/FLUX.3, Gemini 3.1 Image, and Qwen-Image models. */
 export async function buildEnhancedProductPhotoPrompt(params: {
   productName: string;
   storeName?: string;
@@ -75,72 +142,113 @@ export async function buildEnhancedProductPhotoPrompt(params: {
   description?: string;
   customPrompt?: string;
   geminiApiKey?: string;
-}): Promise<{ prompt: string; enhancedBy: 'llm' | 'dictionary' | 'template' }> {
+}): Promise<{ prompt: string; negativePrompt: string; enhancedBy: 'llm' | 'dictionary' | 'template' }> {
   const { productName, storeName, category, description, customPrompt, geminiApiKey } = params;
   if (customPrompt?.trim()) {
-    return { prompt: customPrompt.trim(), enhancedBy: 'template' };
+    return {
+      prompt: stripNegativePhrasing(customPrompt.trim()),
+      negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+      enhancedBy: 'template'
+    };
   }
 
   const contextBlob = `${productName} ${category || ''} ${storeName || ''} ${description || ''}`;
   const regionalHint = REGIONAL_VISUAL_HINTS.find((entry) => entry.match.test(contextBlob));
 
-  if (geminiApiKey) {
+  // Efficiency: regional/vertical products already have richly calibrated DSLR prompts in REGIONAL_VISUAL_HINTS;
+  // reserve LLM calls for novel/generic products so batch photo generation never burns assistant LLM quota.
+  if (regionalHint) {
+    return {
+      prompt: `Commercial luxury ecommerce studio photograph of ${regionalHint.visual}, centered hero product filling the frame, bright airy natural window daylight, tack-sharp crisp focus on fine tactile textures, 50mm f/2.8 full-frame DSLR lens, clean bright minimalist editorial composition, square 1:1 framing`,
+      negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+      enhancedBy: 'dictionary'
+    };
+  }
+
+  if (
+    geminiApiKey &&
+    !getQuotaCooldown(geminiApiKey, 'llm').exhausted &&
+    !getModelQuotaCooldown(geminiApiKey, 'llm', IMAGE_PROMPT_ENHANCER_MODEL).exhausted
+  ) {
     try {
-      const instruction = `You are a commercial ecommerce product photography art director. Convert the product into ONE vivid, ultra-realistic 40-60 word studio photograph prompt for a Flux image generator.
+      const instruction = `You are a world-class commercial ecommerce product photography art director. Convert the product into ONE vivid, photorealistic 50-70 word DSLR studio photograph prompt for a modern FLUX / Gemini 3.1 Image generator.
 Rules:
-- Describe ONLY the concrete finished physical product (exact shape, weave/surface texture, packaging/plating, colors, materials) resting on a clean warm studio backdrop (linen, marble, teak wood, ceramic).
-- CRITICAL: If it is a fabric, saree, handloom, apparel, cake, spice, soap, or jewelry item, describe the actual woven garment/baked cake/packaged jar — NEVER literal raw agricultural balls, abstract blobs, origami flowers, or clip-art.
-- Photographed on 50mm f/2.8 lens, soft natural daylight, crisp focus, high resolution commercial product catalog photo, square 1:1 framing, no text, no labels with random words, no watermarks, no hands.
-Output ONLY the single prompt paragraph.`;
+- Describe ONLY the concrete finished physical retail product centered as the hero subject filling ~70% of the frame (exact shape, woven silk/textile or surface texture, plating/packaging, true rich colors, fine materials) resting on a clean bright editorial surface (ivory linen, pale travertine, light warm teak wood, or matte ceramic).
+- Describe ONLY positive visible objects in the scene. Never include negative words such as "no", "not", "never", or "without".
+- For textiles, sarees, fabrics, or cotton materials, always describe neatly folded or gracefully pleated woven cloth/garment with crisp visible thread weave and intricate border detail.
+- Require bright, clean, airy natural studio daylight (well-lit, high dynamic range, crisp commercial catalog clarity), 50mm f/2.8 DSLR lens, tack-sharp focus on hero texture, soft clean background bokeh, square 1:1 framing.
+Output ONLY the single positive prompt paragraph.`;
 
       const userMsg = [
         `Product: "${productName}"`,
         storeName ? `Store: "${storeName}"` : '',
         category ? `Category: "${category}"` : '',
-        description ? `Notes: "${description.slice(0, 140)}"` : '',
-        regionalHint ? `Visual reference: ${regionalHint.visual}` : ''
+        description ? `Notes: "${description.slice(0, 140)}"` : ''
       ]
         .filter(Boolean)
         .join('\n');
 
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=${encodeURIComponent(
+        `https://generativelanguage.googleapis.com/v1beta/models/${IMAGE_PROMPT_ENHANCER_MODEL}:generateContent?key=${encodeURIComponent(
           geminiApiKey
         )}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(8_000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: instruction }] },
             contents: [{ role: 'user', parts: [{ text: userMsg }] }],
-            generationConfig: { temperature: 0.25, maxOutputTokens: 160 }
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 240
+            }
           })
         }
       );
 
       if (res.ok) {
         const data = await res.json();
-        const expanded = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (expanded && expanded.length > 25) {
-          return { prompt: expanded.replace(/\s+/g, ' ').slice(0, 520), enhancedBy: 'llm' };
+        const parts = (data?.candidates?.[0]?.content?.parts || []) as Array<{
+          text?: string;
+          thought?: boolean;
+        }>;
+        const expanded = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join(' ')
+          .trim();
+        const cleaned = expanded ? stripNegativePhrasing(expanded) : '';
+        const looksLikeRawFiberDrift =
+          /\b(?:raw\s+(?:organic\s+)?cotton|cotton\s+boll|fluffy\s+mound)\b/i.test(cleaned) &&
+          /\b(?:saree|sari|fabric|material|handloom|cloth|kurti|dress)\b/i.test(contextBlob);
+
+        if (cleaned && cleaned.length > 25 && !looksLikeRawFiberDrift) {
+          return {
+            prompt: cleaned.slice(0, 560),
+            negativePrompt: DEFAULT_NEGATIVE_PROMPT,
+            enhancedBy: 'llm'
+          };
+        }
+      } else {
+        const errText = await res.text().catch(() => '');
+        if (isQuotaExhaustedError(res.status, errText)) {
+          markModelQuotaExhausted(geminiApiKey, 'llm', IMAGE_PROMPT_ENHANCER_MODEL, {
+            retryAfterSeconds: parseRetryAfterSeconds(res.headers.get('retry-after'), errText),
+            reason: errText.slice(0, 140)
+          });
         }
       }
     } catch {
-      // Fall back cleanly to dictionary or curated commercial template
+      // Fall back cleanly to curated commercial template
     }
   }
 
-  if (regionalHint) {
-    return {
-      prompt: `Commercial ecommerce studio product photograph of ${regionalHint.visual}, soft warm natural window daylight, shallow depth of field, crisp sharp focus on tactile details, 50mm lens, clean minimal composition, no text, no watermark`,
-      enhancedBy: 'dictionary'
-    };
-  }
-
   return {
-    prompt: `Commercial ecommerce studio product photograph of authentic artisanal ${productName}${
-      storeName ? ` crafted by ${storeName}` : ''
-    }${category ? ` (${category})` : ''}, neatly presented on a warm neutral wood or ceramic studio table, soft natural daylight, crisp tactile details, 50mm lens, high clarity, no text, no watermark`,
+    prompt: `Commercial luxury ecommerce studio photograph of authentic artisanal ${productName}${
+      storeName ? ` from ${storeName}` : ''
+    }${category ? ` (${category})` : ''}, centered hero product neatly arranged on a bright pale travertine stone or light teak wood studio surface, bright airy natural studio daylight, crisp tactile fine details, 50mm f/2.8 full-frame DSLR lens, tack-sharp focus, square 1:1 framing`,
+    negativePrompt: DEFAULT_NEGATIVE_PROMPT,
     enhancedBy: 'template'
   };
 }

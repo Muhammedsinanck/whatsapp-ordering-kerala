@@ -3,7 +3,7 @@ export function isAdminEmail(email = '') {
   return normalized === 'ckmuhammedsinan@gmail.com' || normalized === 'hashimck7@gmail.com';
 }
 
-/** Store Assistant & Voice Co-Pilot is open to all signed-in sellers so real customers can onboard by voice. */
+/** Store Assistant is allowlisted strictly to Sinan and Hashim for now; hidden for everyone else. */
 export function canAccessStoreAssistant(email = ''): boolean {
-  return Boolean(email.trim());
+  return isAdminEmail(email);
 }

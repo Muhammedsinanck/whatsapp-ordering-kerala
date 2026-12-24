@@ -277,6 +277,8 @@ export default function ThemeDemoSlideshow() {
           <button
             key={step.id}
             type="button"
+            data-ai-target={`btn-demo-stage-${prefix}-${step.id}`}
+            data-ai-action={`Preview store theme demo stage: ${step.label}`}
             onClick={() => selectStage(step.id)}
             aria-label={s.steps[step.id] || step.label}
             aria-current={active ? 'step' : undefined}
@@ -303,6 +305,8 @@ export default function ThemeDemoSlideshow() {
     <div className="flex items-center justify-center lg:justify-start gap-2.5 flex-wrap">
       <button
         type="button"
+        data-ai-target="btn-demo-prev"
+        data-ai-action="Go to previous store theme walkthrough step"
         onClick={() => selectStage(walkStage - 1)}
         className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 text-xs sm:text-sm font-bold shadow-2xs transition-all cursor-pointer"
       >
@@ -312,6 +316,8 @@ export default function ThemeDemoSlideshow() {
 
       <button
         type="button"
+        data-ai-target="btn-demo-next"
+        data-ai-action="Go to next store theme walkthrough step"
         onClick={() => selectStage(walkStage + 1)}
         className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer"
       >
@@ -330,6 +336,8 @@ export default function ThemeDemoSlideshow() {
       <button
         key={item.slug}
         type="button"
+        data-ai-target={`btn-demo-theme-${item.slug}`}
+        data-ai-action={`Preview ${item.categoryLabel} store theme`}
         onClick={() => selectStore(idx)}
         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all duration-150 cursor-pointer max-w-full ${
           isActive
@@ -397,6 +405,8 @@ export default function ThemeDemoSlideshow() {
                 {renderStepDots('d')}
                 <Link
                   href={`/store/${slide.slug}?demo=1`}
+                  data-ai-target="link-demo-visit-desktop"
+                  data-ai-action={`Open full interactive demo storefront for ${localizedCategory}`}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 underline decoration-slate-300 underline-offset-4 transition-colors shrink-0"
                 >
                   <span>
@@ -690,6 +700,8 @@ export default function ThemeDemoSlideshow() {
               {renderNavControls()}
               <Link
                 href={`/store/${slide.slug}?demo=1`}
+                data-ai-target="link-demo-visit-mobile"
+                data-ai-action={`Open full interactive demo storefront for ${localizedCategory}`}
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-emerald-700 underline decoration-slate-300 underline-offset-4 transition-colors"
               >
                 <span>

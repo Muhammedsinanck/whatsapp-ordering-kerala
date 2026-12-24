@@ -3,19 +3,30 @@
 import React, { useState, useEffect } from 'react';
 import { Store, Product, TemplateId } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
-import ShareStoreModal from '@/components/ShareStoreModal';
+import AssistantSharePanel from '@/components/AssistantSharePanel';
+import StoreShareTab from '@/components/StoreShareTab';
 import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
+import { emitTourContext } from '@/lib/guided-tour';
 import { formatPrice } from '@/lib/commerce';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
+import { PAYMENT_SETTINGS_COPY } from '@/lib/v1-copy';
 import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber } from '@/lib/countries';
 import { uploadProductImage } from '@/lib/image-upload';
+import { storePublicUrl } from '@/lib/share-store';
+import { slugTarget } from '@/lib/ai-cursor';
 import {
   VOICE_DECISION_EVENT,
   VOICE_PREVIEW_EVENT,
   getStoredVoicePreview,
   type VoiceWorkspacePreviewState
 } from '@/lib/voice-preview';
+import { registerOpenOverlay } from '@/lib/ui-window-manager';
+import {
+  type ActiveImageGenItem,
+  isProductGeneratingImage,
+  subscribeImageGenerating
+} from '@/lib/image-generation-state';
 import {
   Palette,
   Package,
@@ -36,7 +47,8 @@ import {
   Shield,
   Cpu,
   Sparkles,
-  X
+  X,
+  AlertTriangle
 } from 'lucide-react';
 
 const PRODUCT_IMAGE_PRESETS = [
@@ -86,18 +98,20 @@ interface SellerStoreEditorProps {
   store: Store;
   onChangeStore: (updated: Store) => void;
   onSaveStore: (target?: Store) => Promise<void>;
+  onDeleteStore?: (target: Store) => Promise<void>;
   saving: boolean;
   saveSuccess: boolean;
   saveError: string;
   isAdminMode?: boolean;
   adminUsers?: Array<{ id: string; email: string; name: string }>;
-  initialTab?: 'products' | 'settings' | 'template' | 'ai-usage';
+  initialTab?: 'products' | 'share' | 'settings' | 'template' | 'ai-usage';
 }
 
 export default function SellerStoreEditor({
   store,
   onChangeStore,
   onSaveStore,
+  onDeleteStore,
   saving,
   saveSuccess,
   saveError,
@@ -107,14 +121,18 @@ export default function SellerStoreEditor({
 }: SellerStoreEditorProps) {
   const { lang, isRTL } = useLanguage();
   const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
+  const paymentCopy = PAYMENT_SETTINGS_COPY[lang] || PAYMENT_SETTINGS_COPY.en;
 
-  const [activeTab, setActiveTab] = useState<'products' | 'settings' | 'template' | 'ai-usage'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'products' | 'share' | 'settings' | 'template' | 'ai-usage'>(initialTab);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingStore, setDeletingStore] = useState(false);
+  const [deleteStoreError, setDeleteStoreError] = useState('');
   const [voicePreview, setVoicePreview] = useState<VoiceWorkspacePreviewState | null>(null);
   const [productForm, setProductForm] = useState({
     name: '',
@@ -130,10 +148,19 @@ export default function SellerStoreEditor({
     setActiveTab(initialTab);
   }, [store.id, initialTab]);
 
+  const [activeImageGens, setActiveImageGens] = useState<ActiveImageGenItem[]>([]);
+  useEffect(() => subscribeImageGenerating(setActiveImageGens), []);
+
+  useEffect(() => {
+    if (!isProductModalOpen) return;
+    return registerOpenOverlay('add_product_modal', 'Add/Edit Product form', () => setIsProductModalOpen(false));
+  }, [isProductModalOpen]);
+
   useEffect(() => {
     window.dispatchEvent(
       new CustomEvent('kadalink-active-store', { detail: { slug: store.slug, tab: activeTab } })
     );
+    emitTourContext({ dashboardView: 'editor', editorTab: activeTab });
   }, [store.slug, activeTab]);
 
   useEffect(() => {
@@ -170,7 +197,7 @@ export default function SellerStoreEditor({
       const detail = (
         e as CustomEvent<{
           type?: string;
-          tab?: 'products' | 'settings' | 'template' | 'ai-usage';
+          tab?: 'products' | 'share' | 'settings' | 'template' | 'ai-usage';
           prefill?: { name?: string; price?: number; unit?: string; category?: string };
           imageUrl?: string;
         }>
@@ -199,14 +226,11 @@ export default function SellerStoreEditor({
     return () => window.removeEventListener('kadalink-voice-command', onVoiceCommand);
   }, []);
 
-  const storeShareableUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/store/${store.slug}`
-      : `https://kadalink.vercel.app/store/${store.slug}`;
+  const storeShareableUrl = storePublicUrl(store);
 
   const handleCopyLink = () => {
     if (typeof window === 'undefined') return;
-    navigator.clipboard.writeText(`${window.location.origin}/store/${store.slug}`);
+    navigator.clipboard.writeText(storePublicUrl(store));
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
@@ -307,7 +331,7 @@ export default function SellerStoreEditor({
   };
 
   return (
-    <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-6 text-slate-900">
+    <div dir={isRTL ? 'rtl' : 'ltr'} className="space-y-6 text-slate-900 min-w-0 w-full">
       {saveSuccess && (
         <p role="status" className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm font-semibold text-emerald-800">
           {d.changesSaved}
@@ -320,7 +344,7 @@ export default function SellerStoreEditor({
       )}
 
       {/* CUSTOM SHAREABLE LINK HERO CARD */}
-      <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-slate-900 text-white rounded-3xl p-5 sm:p-6 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+      <div className="bg-gradient-to-r from-emerald-600 via-teal-700 to-slate-900 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4 sm:gap-5 max-w-full overflow-hidden">
         <div className="space-y-1.5 min-w-0 w-full flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-0.5 rounded-md bg-emerald-400/20 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wider border border-emerald-400/30">
@@ -335,14 +359,16 @@ export default function SellerStoreEditor({
           </div>
           <h2 className="break-words text-xl font-black text-white">{store.name}</h2>
 
-          <div className="flex items-center gap-2 pt-1 max-w-xl">
-            <div dir="ltr" className="flex-1 min-w-0 bg-black/30 border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-emerald-100 truncate">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1 max-w-xl w-full min-w-0">
+            <div dir="ltr" className="w-full sm:flex-1 min-w-0 bg-black/30 border border-white/20 rounded-xl px-3 py-2 text-xs font-mono text-emerald-100 truncate">
               {storeShareableUrl}
             </div>
             <button
               type="button"
+              data-ai-target="btn-editor-copy-link"
+              data-ai-action={`Copy public store link for ${store.name}`}
               onClick={handleCopyLink}
-              className="px-3.5 py-2 bg-white text-slate-900 hover:bg-emerald-50 rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 flex-shrink-0 cursor-pointer"
+              className="w-full sm:w-auto justify-center px-3.5 py-2.5 sm:py-2 bg-white text-slate-900 hover:bg-emerald-50 rounded-xl text-xs font-bold shadow-sm transition-all flex items-center gap-1.5 flex-shrink-0 cursor-pointer"
             >
               {copiedLink ? (
                 <>
@@ -362,7 +388,9 @@ export default function SellerStoreEditor({
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
           <button
             type="button"
-            onClick={() => setIsShareModalOpen(true)}
+            data-ai-target="btn-editor-share-modal"
+            data-ai-action={`Open Share tab for ${store.name}`}
+            onClick={() => setActiveTab('share')}
             className="flex-1 md:flex-initial px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-extrabold shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
@@ -370,6 +398,8 @@ export default function SellerStoreEditor({
           </button>
           <a
             href={`/store/${store.slug}`}
+            data-ai-target={`link-editor-view-storefront-${store.slug}`}
+            data-ai-action={`Open live customer storefront for ${store.name} in new tab`}
             target="_blank"
             rel="noopener noreferrer"
             className="flex-1 md:flex-initial px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-bold border border-white/20 transition-all flex items-center justify-center gap-1.5"
@@ -391,7 +421,7 @@ export default function SellerStoreEditor({
             <div className="space-y-1 min-w-0">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300">
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Live Voice Preview ({storeActions.length} staged change{storeActions.length === 1 ? '' : 's'})</span>
+                <span>Ready to Save ({storeActions.length} update{storeActions.length === 1 ? '' : 's'})</span>
               </div>
               <p className="text-xs font-semibold text-slate-100 truncate">
                 {voicePreview?.stepLabel || storeActions.map((a) => a.summary).join(' • ')}
@@ -401,6 +431,9 @@ export default function SellerStoreEditor({
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  data-ai-target="btn-editor-voice-confirm"
+                  data-ai-action="Confirm and save all staged voice changes for this store"
+                  data-ai-confirm="true"
                   disabled={voicePreview.isBusy}
                   onClick={() =>
                     window.dispatchEvent(
@@ -416,6 +449,8 @@ export default function SellerStoreEditor({
                 </button>
                 <button
                   type="button"
+                  data-ai-target="btn-editor-voice-cancel"
+                  data-ai-action="Cancel staged voice changes without saving"
                   disabled={voicePreview.isBusy}
                   onClick={() =>
                     window.dispatchEvent(
@@ -438,6 +473,8 @@ export default function SellerStoreEditor({
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto no-scrollbar pb-1">
         <button
           type="button"
+          data-ai-target="tab-products"
+          data-ai-action="Switch to Catalog tab to view, add, or edit products"
           onClick={() => setActiveTab('products')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'products'
@@ -451,6 +488,23 @@ export default function SellerStoreEditor({
 
         <button
           type="button"
+          data-ai-target="tab-share"
+          data-ai-action="Switch to Share tab for QR code, WhatsApp Status photo, and copy link"
+          onClick={() => setActiveTab('share')}
+          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'share'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+          }`}
+        >
+          <Share2 className="w-4 h-4" />
+          <span>{d.tabShare}</span>
+        </button>
+
+        <button
+          type="button"
+          data-ai-target="tab-settings"
+          data-ai-action="Switch to Settings tab to edit shop name, delivery charges, and payment options"
           onClick={() => setActiveTab('settings')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'settings'
@@ -464,6 +518,8 @@ export default function SellerStoreEditor({
 
         <button
           type="button"
+          data-ai-target="tab-template"
+          data-ai-action="Switch to Website Themes tab to change store design"
           onClick={() => setActiveTab('template')}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
             activeTab === 'template'
@@ -475,19 +531,26 @@ export default function SellerStoreEditor({
           <span>{d.tabThemes} ({TEMPLATES[store.templateId]?.name || ''})</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('ai-usage')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-            activeTab === 'ai-usage'
-              ? 'bg-slate-900 text-white shadow-sm'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Cpu className="w-4 h-4" />
-          <span>{d.tabAiUsage}</span>
-        </button>
+        {(isAdminMode || activeTab === 'ai-usage') && (
+          <button
+            type="button"
+            data-ai-target="tab-ai-usage"
+            data-ai-action="Switch to AI Usage tab to view assistant token usage and stats"
+            onClick={() => setActiveTab('ai-usage')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+              activeTab === 'ai-usage'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <Cpu className="w-4 h-4" />
+            <span>{d.tabAiUsage}</span>
+          </button>
+        )}
       </div>
+
+      {/* TAB: SHARE (QR + STATUS PHOTO + LINK) */}
+      {activeTab === 'share' && <StoreShareTab store={store} />}
 
       {/* TAB 1: PRODUCTS CATALOG */}
       {activeTab === 'products' && (
@@ -499,6 +562,8 @@ export default function SellerStoreEditor({
             </div>
             <button
               type="button"
+              data-ai-target="btn-add-product"
+              data-ai-action="Open Add Product form to add a new item with name, price, and photo"
               onClick={handleOpenAddProduct}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer"
             >
@@ -524,6 +589,8 @@ export default function SellerStoreEditor({
                   <p className="text-xs text-slate-500 max-w-sm mx-auto">{d.noProductsSub}</p>
                   <button
                     type="button"
+                    data-ai-target="btn-editor-add-first-product"
+                    data-ai-action="Open Add Product form for this store"
                     onClick={handleOpenAddProduct}
                     className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
                   >
@@ -538,6 +605,7 @@ export default function SellerStoreEditor({
                 {stagedAdds.map((addAct, idx) => (
                   <div
                     key={`staged-add-${idx}`}
+                    data-ai-target={`staged-add-${slugTarget(addAct.product.name)}`}
                     className="rounded-2xl border-2 border-dashed border-emerald-500 bg-emerald-50/40 overflow-hidden shadow-md ring-4 ring-emerald-400/20 flex flex-col justify-between"
                   >
                     <div>
@@ -551,11 +619,11 @@ export default function SellerStoreEditor({
                         ) : (
                           <div className="flex flex-col items-center gap-1 text-emerald-700">
                             <Sparkles className="w-7 h-7" />
-                            <span className="text-[11px] font-bold">New Item Preview</span>
+                            <span className="text-[11px] font-bold">New Item</span>
                           </div>
                         )}
                         <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-600 text-white shadow">
-                          New · Pending Confirm
+                          New · Tap Save
                         </span>
                       </div>
                       <div className="p-4 space-y-1">
@@ -581,7 +649,13 @@ export default function SellerStoreEditor({
                   const stagedDelete = storeScopedActions.find(
                     (a) => a.type === 'delete_product' && a.productId === product.id
                   );
+                  const isGeneratingPhoto = isProductGeneratingImage(activeImageGens, {
+                    productId: product.id,
+                    productName: product.name,
+                    storeSlug: store.slug
+                  });
                   const isHighlighted =
+                    isGeneratingPhoto ||
                     Boolean(stagedUpdate || stagedDelete) ||
                     voicePreview?.highlightProductId === product.id;
 
@@ -597,10 +671,13 @@ export default function SellerStoreEditor({
                   return (
                     <div
                       id={`product-card-${product.id}`}
+                      data-ai-target={`product-card-${product.id}`}
                       key={product.id}
                       className={`rounded-2xl border overflow-hidden transition-all flex flex-col justify-between ${
                         stagedDelete
                           ? 'bg-rose-50/40 border-2 border-rose-500 ring-4 ring-rose-400/20 shadow-lg'
+                          : isGeneratingPhoto
+                          ? 'bg-amber-50/50 border-2 border-amber-400 ring-4 ring-amber-300/40 shadow-lg'
                           : isHighlighted
                           ? 'bg-amber-50/40 border-2 border-amber-400 ring-4 ring-amber-400/25 shadow-lg'
                           : 'bg-white border-slate-200 shadow-xs hover:shadow-md'
@@ -620,15 +697,35 @@ export default function SellerStoreEditor({
                               <span className="text-[11px] font-medium">{d.noPhoto}</span>
                             </div>
                           )}
-                          {isHighlighted && (
+                          {isGeneratingPhoto && (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-amber-50/90 via-white/85 to-emerald-50/90 backdrop-blur-[2px] p-3 text-center animate-pulse"
+                            >
+                              <div className="w-10 h-10 rounded-full bg-white shadow-sm border border-amber-300 flex items-center justify-center text-amber-600">
+                                <Sparkles className="w-5 h-5 animate-spin" />
+                              </div>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-slate-950 shadow-xs">
+                                Generating AI Photo…
+                              </span>
+                            </div>
+                          )}
+                          {isHighlighted && !isGeneratingPhoto && (
                             <span
                               className={`absolute top-2 left-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase shadow ${
                                 stagedDelete
                                   ? 'bg-rose-600 text-white'
+                                  : stagedUpdate?.patch.imageUrl
+                                  ? 'bg-emerald-600 text-white'
                                   : 'bg-amber-400 text-slate-950'
                               }`}
                             >
-                              {stagedDelete ? 'Remove · Pending' : 'AI Preview'}
+                              {stagedDelete
+                                ? 'Remove · Pending'
+                                : stagedUpdate?.patch.imageUrl
+                                ? 'Photo Added ✓'
+                                : 'Updated'}
                             </span>
                           )}
                           {product.unit && (
@@ -638,6 +735,8 @@ export default function SellerStoreEditor({
                           )}
                           <button
                             type="button"
+                            data-ai-target={`btn-prod-stock-badge-${product.id}`}
+                            data-ai-action={`Toggle stock availability for ${product.name}`}
                             onClick={() => handleToggleStock(product.id)}
                             className={`absolute top-2 right-2 px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-sm transition-all cursor-pointer ${
                               previewInStock ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
@@ -674,6 +773,8 @@ export default function SellerStoreEditor({
                       <div className="p-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
                         <button
                           type="button"
+                          data-ai-target={`btn-prod-toggle-stock-${product.id}`}
+                          data-ai-action={`Mark ${product.name} as ${product.inStock ? 'Sold Out' : 'In Stock'}`}
                           onClick={() => handleToggleStock(product.id)}
                           className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                         >
@@ -683,6 +784,8 @@ export default function SellerStoreEditor({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            data-ai-target={`btn-prod-edit-${product.id}`}
+                            data-ai-action={`Edit details and price of ${product.name}`}
                             onClick={() => handleOpenEditProduct(product)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-emerald-800 rounded-lg bg-white border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
                           >
@@ -691,6 +794,9 @@ export default function SellerStoreEditor({
                           </button>
                           <button
                             type="button"
+                            data-ai-target={`btn-prod-delete-${product.id}`}
+                            data-ai-action={`Delete ${product.name} from store`}
+                            data-ai-confirm="true"
                             onClick={() => handleDeleteProduct(product.id)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-600 hover:text-rose-700 rounded-lg bg-white border border-slate-200 hover:border-rose-300 transition-colors cursor-pointer"
                           >
@@ -724,6 +830,8 @@ export default function SellerStoreEditor({
             </div>
             <button
               type="submit"
+              data-ai-target="btn-save-settings-top"
+              data-ai-action={`Save store settings changes for ${store.name}`}
               disabled={saving}
               className="inline-flex min-h-11 items-center gap-1.5 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer"
             >
@@ -733,31 +841,31 @@ export default function SellerStoreEditor({
           </div>
 
           {/* Section 1: Store Identity */}
-          <div className="space-y-4">
+          <div className="space-y-4 min-w-0">
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">{d.basicDetails}</h4>
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+              <label className="grid min-w-0 gap-1.5 text-sm font-bold text-slate-800">
                 <span>{d.storeName}</span>
                 <input
                   required
                   maxLength={100}
-                  className="min-w-0 rounded-xl border border-slate-300 px-3.5 py-3 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                  className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-3 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                   value={store.name}
                   onChange={(e) => onChangeStore({ ...store, name: e.target.value })}
                 />
               </label>
 
-              <div className="grid gap-1.5 text-sm">
+              <div className="grid min-w-0 gap-1.5 text-sm">
                 <strong className="text-slate-800">{d.websiteLink}</strong>
                 <bdi dir="ltr" className="break-all rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 font-mono text-xs text-slate-700">
                   {storeShareableUrl}
                 </bdi>
               </div>
 
-              <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+              <label className="grid min-w-0 gap-1.5 text-sm font-bold text-slate-800">
                 <span>{d.storeLang}</span>
                 <select
-                  className="min-w-0 rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                  className="w-full min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                   value={store.locale || 'en'}
                   onChange={(e) => onChangeStore({ ...store, locale: e.target.value as Store['locale'] })}
                 >
@@ -768,13 +876,13 @@ export default function SellerStoreEditor({
                 </select>
               </label>
 
-              <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+              <label className="grid min-w-0 gap-1.5 text-sm font-bold text-slate-800">
                 <span>{d.shortTagline}</span>
                 <input
                   type="text"
                   value={store.tagline}
                   onChange={(e) => onChangeStore({ ...store, tagline: e.target.value })}
-                  className="min-w-0 rounded-xl border border-slate-300 px-3.5 py-3 text-sm focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                  className="w-full min-w-0 rounded-xl border border-slate-300 px-3.5 py-3 text-sm focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                 />
               </label>
             </div>
@@ -846,9 +954,9 @@ export default function SellerStoreEditor({
             <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">{d.whatsappCurrency}</h4>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
+              <div className="min-w-0">
                 <label className="block text-sm font-bold text-slate-800 mb-1.5">{d.bizWhatsapp}</label>
-                <div className="flex gap-2" dir="ltr">
+                <div className="flex gap-2 min-w-0" dir="ltr">
                   <select
                     value={splitPhoneNumber(store.whatsappNumber).callingCode}
                     onChange={(e) => {
@@ -861,7 +969,7 @@ export default function SellerStoreEditor({
                         ...(matched ? { currency: matched.currency } : {})
                       });
                     }}
-                    className="px-2.5 py-2.5 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                    className="w-24 max-w-[96px] shrink-0 px-2 py-2.5 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 focus:ring-2 focus:ring-emerald-600 focus:outline-none"
                   >
                     {COUNTRIES.map((c) => (
                       <option key={c.code} value={c.callingCode}>
@@ -869,7 +977,7 @@ export default function SellerStoreEditor({
                       </option>
                     ))}
                   </select>
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <Phone className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
@@ -885,14 +993,14 @@ export default function SellerStoreEditor({
                           whatsappNumber: code + rawDigits
                         });
                       }}
-                      className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none font-mono font-bold placeholder:text-slate-400 placeholder:font-normal"
+                      className="w-full min-w-0 pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none font-mono font-bold placeholder:text-slate-400 placeholder:font-normal"
                     />
                   </div>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">{d.whatsappHint}</p>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="block text-sm font-bold text-slate-800 mb-1.5">{d.countryCurrency}</label>
                 <select
                   value={
@@ -908,7 +1016,7 @@ export default function SellerStoreEditor({
                       currency: presetCurrency
                     });
                   }}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none bg-white font-semibold"
+                  className="w-full min-w-0 max-w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 focus:outline-none bg-white font-semibold"
                 >
                   {COUNTRIES.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -920,18 +1028,199 @@ export default function SellerStoreEditor({
             </div>
           </div>
 
-          {/* Section 3: Simplified Delivery Coordination */}
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-start gap-3">
-            <MessageCircle className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <p className="text-sm font-bold text-slate-900">{d.deliveryTitle}</p>
-              <p className="text-xs text-slate-600 leading-relaxed">{d.deliveryDesc}</p>
+          {/* Section 3: Delivery Charges Configuration */}
+          <div className="space-y-4 pt-4 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                Delivery &amp; Pickup Charges
+              </h4>
+              <span className="text-[11px] font-semibold text-emerald-800">
+                Shown directly to buyers at checkout
+              </span>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                <span>Fulfillment Mode</span>
+                <select
+                  data-ai-target="settings-delivery-method"
+                  value={store.deliverySettings?.method || 'both'}
+                  onChange={(e) =>
+                    onChangeStore({
+                      ...store,
+                      deliverySettings: {
+                        ...store.deliverySettings,
+                        method: e.target.value as 'pickup' | 'delivery' | 'both'
+                      }
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                >
+                  <option value="both">Delivery &amp; Store Pickup</option>
+                  <option value="delivery">Delivery Only</option>
+                  <option value="pickup">Store Pickup Only</option>
+                </select>
+              </label>
+
+              {(store.deliverySettings?.method || 'both') !== 'pickup' && (
+                <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                  <span>Delivery Charge Rule</span>
+                  <select
+                    data-ai-target="settings-fee-mode"
+                    value={store.deliverySettings?.feeMode || 'chat'}
+                    onChange={(e) =>
+                      onChangeStore({
+                        ...store,
+                        deliverySettings: {
+                          ...store.deliverySettings,
+                          feeMode: e.target.value as 'flat' | 'free' | 'chat'
+                        }
+                      })
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                  >
+                    <option value="chat">Confirm Delivery Charge on WhatsApp</option>
+                    <option value="free">Free Delivery</option>
+                    <option value="flat">Flat Delivery Fee</option>
+                  </select>
+                </label>
+              )}
+            </div>
+
+            {(store.deliverySettings?.method || 'both') !== 'pickup' &&
+              store.deliverySettings?.feeMode === 'flat' && (
+                <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                  <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                    <span>Flat Delivery Fee ({store.currency || 'INR'})</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      data-ai-target="settings-flat-fee"
+                      value={store.deliverySettings?.flatFee ?? 0}
+                      onChange={(e) =>
+                        onChangeStore({
+                          ...store,
+                          deliverySettings: {
+                            ...store.deliverySettings,
+                            flatFee: Math.max(0, Number(e.target.value) || 0)
+                          }
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                    />
+                  </label>
+                  <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+                    <span>Free Delivery Above ({store.currency || 'INR'}, 0 = off)</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      data-ai-target="settings-free-above"
+                      value={store.deliverySettings?.freeAboveThreshold ?? 0}
+                      onChange={(e) =>
+                        onChangeStore({
+                          ...store,
+                          deliverySettings: {
+                            ...store.deliverySettings,
+                            freeAboveThreshold: Math.max(0, Number(e.target.value) || 0)
+                          }
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                    />
+                  </label>
+                </div>
+              )}
+
+            <label className="grid gap-1.5 text-sm font-bold text-slate-800">
+              <span>Delivery Note (Optional)</span>
+              <input
+                type="text"
+                maxLength={250}
+                placeholder="e.g. Same-day delivery within Kochi • Dispatched within 24 hrs"
+                value={store.deliverySettings?.deliveryNotes || ''}
+                onChange={(e) =>
+                  onChangeStore({
+                    ...store,
+                    deliverySettings: {
+                      ...store.deliverySettings,
+                      deliveryNotes: e.target.value
+                    }
+                  })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          {/* Section 4: Payment Options */}
+          <div className="space-y-4 pt-4 border-t border-slate-100">
+            <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              {paymentCopy.heading}
+            </h4>
+
+            <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-50/60 p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                  <MessageCircle className="w-4 h-4 text-[#25D366]" />
+                  <span>{paymentCopy.whatsappCheckout}</span>
+                </span>
+                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase text-white">
+                  {paymentCopy.activeBadge}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {paymentCopy.description}
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {([
+                  { id: 'chat', label: paymentCopy.methodChat },
+                  { id: 'cod', label: paymentCopy.methodCod },
+                  { id: 'upi', label: paymentCopy.methodUpi }
+                ] as const).map((pm) => {
+                  const currentMethods = store.deliverySettings?.paymentMethods?.length
+                    ? store.deliverySettings.paymentMethods
+                    : ['chat' as const];
+                  const checked = currentMethods.includes(pm.id);
+                  return (
+                    <label
+                      key={pm.id}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold cursor-pointer ${
+                        checked
+                          ? 'border-emerald-600 bg-white text-emerald-900'
+                          : 'border-slate-200 bg-white/60 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const nextSet = new Set(currentMethods);
+                          if (e.target.checked) nextSet.add(pm.id);
+                          else if (nextSet.size > 1) nextSet.delete(pm.id);
+                          onChangeStore({
+                            ...store,
+                            deliverySettings: {
+                              ...store.deliverySettings,
+                              paymentMethods: Array.from(nextSet)
+                            }
+                          });
+                        }}
+                      />
+                      <span>{pm.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
           <div className="pt-2 flex justify-end">
             <button
               type="submit"
+              data-ai-target="btn-save-settings-bottom"
+              data-ai-action={`Save store settings changes for ${store.name}`}
               disabled={saving}
               className="inline-flex min-h-11 items-center gap-2 px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-sm font-bold shadow-sm transition-all cursor-pointer"
             >
@@ -939,6 +1228,31 @@ export default function SellerStoreEditor({
               <span>{saving ? d.saving : d.saveSettings}</span>
             </button>
           </div>
+
+          {onDeleteStore && (
+            <div className="pt-5 border-t border-rose-200/80">
+              <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h4 className="text-sm font-extrabold text-rose-900">{d.deleteStore}</h4>
+                  <p className="text-xs text-rose-800/80">{d.deleteStoreDesc}</p>
+                </div>
+                <button
+                  type="button"
+                  data-ai-target="btn-editor-delete-store"
+                  data-ai-action={`Delete store ${store.name}`}
+                  data-ai-confirm="true"
+                  onClick={() => {
+                    setDeleteStoreError('');
+                    setDeleteConfirmOpen(true);
+                  }}
+                  className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{d.deleteStore}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </form>
       )}
 
@@ -969,6 +1283,9 @@ export default function SellerStoreEditor({
                 <button
                   type="button"
                   key={tId}
+                  data-ai-target={`theme-card-${tId}`}
+                  data-ai-action={`Apply the ${tmpl.name} theme to this store`}
+                  data-ai-confirm="true"
                   onClick={() => handleTemplateChange(tId)}
                   className={`rounded-2xl border-2 p-5 transition-all text-start bg-white flex flex-col justify-between space-y-4 cursor-pointer ${
                     isPreviewTheme
@@ -1034,6 +1351,8 @@ export default function SellerStoreEditor({
               </h3>
               <button
                 type="button"
+                data-ai-target="btn-close-product-modal"
+                data-ai-action="Close Add or Edit Product dialog"
                 onClick={() => setIsProductModalOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200 cursor-pointer"
               >
@@ -1046,9 +1365,9 @@ export default function SellerStoreEditor({
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-800">{d.photoOptional}</label>
 
-                <div className="flex items-center gap-3">
-                  <div className="flex-1 grid grid-cols-2 gap-2">
-                    <label className={`flex items-center justify-center gap-2 border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl p-2.5 text-center cursor-pointer transition-colors ${uploadingImage ? 'opacity-50 pointer-events-none' : ''}`}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex-1 min-w-0 grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
+                    <label className={`flex min-w-0 items-center justify-center gap-2 border border-emerald-600 bg-emerald-50 hover:bg-emerald-100 rounded-xl p-2.5 text-center cursor-pointer transition-colors ${uploadingImage ? 'opacity-50 pointer-events-none' : ''}`}>
                       <input
                         type="file"
                         accept="image/*"
@@ -1058,12 +1377,12 @@ export default function SellerStoreEditor({
                         disabled={uploadingImage}
                       />
                       <Camera className="w-4 h-4 text-emerald-700 shrink-0" />
-                      <span className="text-xs font-bold text-emerald-800">
+                      <span className="text-xs font-bold text-emerald-800 truncate">
                         {uploadingImage ? d.uploading : d.takePhoto}
                       </span>
                     </label>
 
-                    <label className={`flex items-center justify-center gap-2 border border-slate-300 bg-white hover:bg-slate-50 rounded-xl p-2.5 text-center cursor-pointer transition-colors ${uploadingImage ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <label className={`flex min-w-0 items-center justify-center gap-2 border border-slate-300 bg-white hover:bg-slate-50 rounded-xl p-2.5 text-center cursor-pointer transition-colors ${uploadingImage ? 'opacity-50 pointer-events-none' : ''}`}>
                       <input
                         type="file"
                         accept="image/*"
@@ -1072,7 +1391,7 @@ export default function SellerStoreEditor({
                         disabled={uploadingImage}
                       />
                       <Upload className="w-4 h-4 text-slate-600 shrink-0" />
-                      <span className="text-xs font-bold text-slate-700">
+                      <span className="text-xs font-bold text-slate-700 truncate">
                         {uploadingImage ? d.uploading : d.uploadFile}
                       </span>
                     </label>
@@ -1087,6 +1406,8 @@ export default function SellerStoreEditor({
                       />
                       <button
                         type="button"
+                        data-ai-target="btn-product-modal-remove-photo"
+                        data-ai-action="Remove image from product form"
                         onClick={() => setProductForm({ ...productForm, imageUrl: '' })}
                         aria-label="Remove photo"
                         className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs cursor-pointer"
@@ -1106,6 +1427,8 @@ export default function SellerStoreEditor({
                       <button
                         type="button"
                         key={preset.name}
+                        data-ai-target={`btn-product-preset-${slugTarget(preset.name)}`}
+                        data-ai-action={`Choose preset image: ${preset.name}`}
                         onClick={() => setProductForm({ ...productForm, imageUrl: preset.url })}
                         className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all cursor-pointer ${
                           productForm.imageUrl === preset.url
@@ -1156,7 +1479,7 @@ export default function SellerStoreEditor({
               <details className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-3">
                 <summary className="cursor-pointer text-xs font-bold text-slate-700">{d.moreDetails}</summary>
                 <div className="space-y-3 pt-2">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">{d.unitSize}</label>
                       <input
@@ -1205,6 +1528,8 @@ export default function SellerStoreEditor({
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
                   type="button"
+                  data-ai-target="btn-product-modal-cancel"
+                  data-ai-action="Cancel and close Add or Edit Product modal"
                   onClick={() => setIsProductModalOpen(false)}
                   className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
@@ -1212,6 +1537,8 @@ export default function SellerStoreEditor({
                 </button>
                 <button
                   type="submit"
+                  data-ai-target="btn-product-modal-submit"
+                  data-ai-action="Save product changes to store catalog"
                   disabled={uploadingImage}
                   className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
                 >
@@ -1223,12 +1550,84 @@ export default function SellerStoreEditor({
         </div>
       )}
 
-      {/* Share Store Modal */}
-      <ShareStoreModal
-        isOpen={isShareModalOpen}
-        onClose={() => setIsShareModalOpen(false)}
-        store={store}
-      />
+      {/* Unified Share Store Panel (1080x1920 Status Card + QR + WhatsApp Share) */}
+      {isShareModalOpen && (
+        <AssistantSharePanel
+          store={store}
+          channel="whatsapp_chat"
+          autoTrigger={false}
+          onClose={() => setIsShareModalOpen(false)}
+        />
+      )}
+
+      {/* Delete Store Confirmation Modal */}
+      {deleteConfirmOpen && onDeleteStore && (
+        <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={d.deleteStoreTitle}
+            className="w-full max-w-md rounded-3xl bg-white p-5 sm:p-6 shadow-2xl border border-rose-200 space-y-4 animate-scaleUp"
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+                <AlertTriangle className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base font-black text-slate-900">{d.deleteStoreTitle}</h3>
+                <p className="text-xs font-bold text-slate-800 mt-0.5 truncate">
+                  {store.name} (/store/{store.slug})
+                </p>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">{d.deleteStoreDesc}</p>
+              </div>
+            </div>
+
+            {deleteStoreError && (
+              <p role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+                {deleteStoreError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                data-ai-target="btn-editor-delete-cancel"
+                data-ai-action="Cancel deleting store and keep it"
+                disabled={deletingStore}
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+              >
+                {d.cancel}
+              </button>
+              <button
+                type="button"
+                data-ai-target="btn-editor-delete-confirm"
+                data-ai-action={`Confirm permanently deleting ${store.name}`}
+                data-ai-confirm="true"
+                disabled={deletingStore}
+                onClick={async () => {
+                  setDeletingStore(true);
+                  setDeleteStoreError('');
+                  try {
+                    await onDeleteStore(store);
+                    setDeleteConfirmOpen(false);
+                  } catch (err) {
+                    setDeleteStoreError(
+                      err instanceof Error ? err.message : 'Could not delete store. Please try again.'
+                    );
+                  } finally {
+                    setDeletingStore(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingStore ? d.deleting : d.deleteStoreConfirm}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -94,6 +94,8 @@ export default function AdminAiLogsPanel() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            data-ai-target="btn-admin-logs-filter-errors"
+            data-ai-action="Toggle filter to show only chatbot errors and fallbacks"
             onClick={() => setOnlyErrors((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
               onlyErrors
@@ -107,6 +109,8 @@ export default function AdminAiLogsPanel() {
 
           <button
             type="button"
+            data-ai-target="btn-admin-logs-refresh"
+            data-ai-action="Reload recent AI voice and chat audit logs"
             onClick={() => void loadLogs()}
             title="Refresh AI chat logs"
             className="p-2 bg-slate-800 border border-slate-700 hover:bg-slate-700 rounded-xl text-slate-300 cursor-pointer"
@@ -117,6 +121,9 @@ export default function AdminAiLogsPanel() {
           {total > 0 && (
             <button
               type="button"
+              data-ai-target="btn-admin-logs-clear"
+              data-ai-action="Clear all stored AI voice and chat audit logs"
+              data-ai-confirm="true"
               disabled={clearing}
               onClick={() => void handleClear()}
               className="inline-flex items-center gap-1 px-3 py-2 bg-slate-800 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/40 rounded-xl text-xs font-bold text-slate-300 hover:text-rose-200 cursor-pointer disabled:opacity-50"
