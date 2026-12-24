@@ -4,6 +4,19 @@ import { put, list } from '@vercel/blob';
 import type { Order, OrderStatus } from '@/types';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
 import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
+import { ensureKadalinkSchema, getSql, isPostgresAvailable } from '@/lib/postgres';
+
+function parseOrderPayload(row: Record<string, unknown> | undefined): Order | null {
+  if (!row || row.payload === undefined || row.payload === null) return null;
+  if (typeof row.payload === 'string') {
+    try {
+      return JSON.parse(row.payload) as Order;
+    } catch {
+      return null;
+    }
+  }
+  return row.payload as Order;
+}
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
 const isVercel = Boolean(process.env.VERCEL);
@@ -84,6 +97,13 @@ async function readOrdersFromBlob(): Promise<Order[] | null> {
 }
 
 export async function getAllOrders(): Promise<Order[]> {
+  if (isPostgresAvailable()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    const rows = await sql('SELECT payload FROM kadalink_orders ORDER BY created_at DESC');
+    return rows.map((r) => parseOrderPayload(r)).filter((o): o is Order => o !== null);
+  }
+
   const now = Date.now();
   const dir = getDataDir();
   if (memoryDataDir !== dir) {
@@ -132,19 +152,63 @@ async function persistOrders(orders: Order[]): Promise<void> {
 }
 
 export async function getOrdersByOwner(ownerEmail: string): Promise<Order[]> {
-  const orders = await getAllOrders();
   const normalized = ownerEmail.trim().toLowerCase();
+  if (isPostgresAvailable()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_orders WHERE LOWER(owner_email) = $1 ORDER BY created_at DESC',
+      [normalized]
+    );
+    return rows.map((r) => parseOrderPayload(r)).filter((o): o is Order => o !== null);
+  }
+
+  const orders = await getAllOrders();
   return orders
     .filter((o) => o.ownerEmail.toLowerCase() === normalized)
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 }
 
 export async function getOrderById(id: string): Promise<Order | undefined> {
+  if (isPostgresAvailable()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_orders WHERE id = $1 LIMIT 1',
+      [id]
+    );
+    return parseOrderPayload(rows[0]) || undefined;
+  }
+
   const orders = await getAllOrders();
   return orders.find((o) => o.id === id);
 }
 
 export async function createOrder(order: Order): Promise<Order> {
+  if (isPostgresAvailable()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    await sql(
+      `INSERT INTO kadalink_orders (id, order_number, store_slug, owner_email, status, payload, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::timestamptz, $8::timestamptz)`,
+      [
+        order.id,
+        order.orderNumber,
+        order.storeSlug,
+        order.ownerEmail.toLowerCase(),
+        order.status,
+        JSON.stringify(order),
+        order.createdAt || new Date().toISOString(),
+        order.updatedAt || new Date().toISOString()
+      ]
+    );
+    return order;
+  }
+
+  if (isVercel && !process.env.KADALINK_DATA_DIR && !isBlobAvailable()) {
+    throw new Error('Cloud storage is unavailable on Vercel; order could not be saved.');
+  }
+
   const orders = await getAllOrders();
   const updated = [order, ...orders];
   await persistOrders(updated);
@@ -157,6 +221,33 @@ export interface OrderUpdatePatch {
 }
 
 export async function updateOrder(id: string, patch: OrderUpdatePatch): Promise<Order | null> {
+  if (isPostgresAvailable()) {
+    await ensureKadalinkSchema();
+    const existing = await getOrderById(id);
+    if (!existing) return null;
+
+    const nowIso = new Date().toISOString();
+    const updatedOrder: Order = {
+      ...existing,
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      updatedAt: nowIso
+    };
+    if (patch.sellerNote !== undefined) {
+      const cleanNote = patch.sellerNote.trim().slice(0, 500);
+      if (cleanNote) updatedOrder.sellerNote = cleanNote;
+      else delete updatedOrder.sellerNote;
+    }
+
+    const sql = await getSql();
+    await sql(
+      `UPDATE kadalink_orders
+       SET status = $2, payload = $3::jsonb, updated_at = $4::timestamptz
+       WHERE id = $1`,
+      [id, updatedOrder.status, JSON.stringify(updatedOrder), nowIso]
+    );
+    return updatedOrder;
+  }
+
   const orders = await getAllOrders();
   const idx = orders.findIndex((o) => o.id === id);
   if (idx < 0) return null;
@@ -187,6 +278,16 @@ export async function updateOrderStatus(id: string, status: OrderStatus): Promis
 }
 
 export async function deleteOrder(id: string): Promise<boolean> {
+  if (isPostgresAvailable()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    const rows = await sql(
+      'DELETE FROM kadalink_orders WHERE id = $1 RETURNING id',
+      [id]
+    );
+    return rows.length > 0;
+  }
+
   const orders = await getAllOrders();
   const nextOrders = orders.filter((o) => o.id !== id);
   if (nextOrders.length === orders.length) return false;

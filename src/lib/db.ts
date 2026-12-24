@@ -6,6 +6,7 @@ import { checkPassword } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
 import { decryptVaultPayload, encryptVaultPayload, getVaultBlobPath } from '@/lib/vault';
 import { BLOB_WRITE_TIMEOUT_MS, isBlobAvailable, reportBlobFailure, withBlobTimeout } from '@/lib/blob-health';
+import { ensureKadalinkSchema, getSql, isPostgresAvailable } from '@/lib/postgres';
 
 const BUNDLED_DATA_DIR = path.join(process.cwd(), 'data');
 const isVercel = Boolean(process.env.VERCEL);
@@ -743,6 +744,72 @@ async function readOrMigrateBlobDataset<T>(options: {
 }
 
 // -------------------------------------------------------------
+// NEON POSTGRES PERSISTENCE HELPERS (PRIMARY IN PRODUCTION)
+// -------------------------------------------------------------
+
+let pgStoresSeeded = false;
+let pgUsersSeeded = false;
+
+async function ensurePgStoresSeeded(): Promise<void> {
+  await ensureKadalinkSchema();
+  if (pgStoresSeeded) return;
+  const sql = await getSql();
+  const countRows = await sql('SELECT COUNT(*)::int AS count FROM kadalink_stores');
+  const count = Number(countRows[0]?.count || 0);
+  if (count === 0) {
+    const initial = sanitizeLoadedStores(readLocalStores()).items;
+    for (const store of initial) {
+      await sql(
+        `INSERT INTO kadalink_stores (id, slug, owner_email, closed, payload, updated_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          store.id,
+          store.slug,
+          store.ownerEmail.toLowerCase(),
+          Boolean(store.closed),
+          JSON.stringify(store),
+          store.updatedAt || store.createdAt || new Date().toISOString()
+        ]
+      );
+    }
+  }
+  pgStoresSeeded = true;
+}
+
+async function ensurePgUsersSeeded(): Promise<void> {
+  await ensureKadalinkSchema();
+  if (pgUsersSeeded) return;
+  const sql = await getSql();
+  const countRows = await sql('SELECT COUNT(*)::int AS count FROM kadalink_users');
+  const count = Number(countRows[0]?.count || 0);
+  if (count === 0) {
+    const initial = sanitizeLoadedUsers(readLocalUsers()).users;
+    for (const user of initial) {
+      await sql(
+        `INSERT INTO kadalink_users (id, email, payload, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT (email) DO NOTHING`,
+        [user.id, user.email.toLowerCase(), JSON.stringify(user)]
+      );
+    }
+  }
+  pgUsersSeeded = true;
+}
+
+function parseRowPayload<T>(row: Record<string, unknown> | undefined): T | null {
+  if (!row || row.payload === undefined || row.payload === null) return null;
+  if (typeof row.payload === 'string') {
+    try {
+      return JSON.parse(row.payload) as T;
+    } catch {
+      return null;
+    }
+  }
+  return row.payload as T;
+}
+
+// -------------------------------------------------------------
 // STORES PERSISTENCE API
 // -------------------------------------------------------------
 
@@ -778,6 +845,14 @@ function mergeFreshestStores(cloud: Store[], local: Store[] | null): Store[] {
 }
 
 export async function getAllStores(): Promise<Store[]> {
+  if (isPostgresAvailable()) {
+    await ensurePgStoresSeeded();
+    const sql = await getSql();
+    const rows = await sql('SELECT payload FROM kadalink_stores ORDER BY updated_at DESC');
+    const items = rows.map((r) => parseRowPayload<Store>(r)).filter((s): s is Store => s !== null);
+    return sanitizeLoadedStores(items).items;
+  }
+
   const now = Date.now();
   if (memoryStores && now - lastStoresSync < CACHE_TTL_MS) {
     return memoryStores;
@@ -811,18 +886,74 @@ export async function getAllStores(): Promise<Store[]> {
 }
 
 export async function getStoreBySlug(slug: string): Promise<Store | null> {
-  const stores = await getAllStores();
   const normalized = slug.trim().toLowerCase();
+  if (isPostgresAvailable()) {
+    await ensurePgStoresSeeded();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_stores WHERE LOWER(slug) = $1 LIMIT 1',
+      [normalized]
+    );
+    const store = parseRowPayload<Store>(rows[0]);
+    return store ? sanitizeLoadedStores([store]).items[0] : null;
+  }
+
+  const stores = await getAllStores();
   return stores.find((s) => s.slug.toLowerCase() === normalized) || null;
 }
 
 export async function getStoresByOwner(email: string): Promise<Store[]> {
-  const stores = await getAllStores();
   const normalized = email.trim().toLowerCase();
+  if (isPostgresAvailable()) {
+    await ensurePgStoresSeeded();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_stores WHERE closed = FALSE AND LOWER(owner_email) = $1 ORDER BY updated_at DESC',
+      [normalized]
+    );
+    const items = rows.map((r) => parseRowPayload<Store>(r)).filter((s): s is Store => s !== null);
+    return sanitizeLoadedStores(items).items;
+  }
+
+  const stores = await getAllStores();
   return stores.filter((s) => !s.closed && s.ownerEmail.toLowerCase() === normalized);
 }
 
 export async function saveStore(store: Store): Promise<Store> {
+  const nowIso = new Date().toISOString();
+  if (isPostgresAvailable()) {
+    await ensurePgStoresSeeded();
+    const sql = await getSql();
+    const savedStore: Store = {
+      ...store,
+      createdAt: store.createdAt || nowIso,
+      updatedAt: nowIso
+    };
+    await sql(
+      `INSERT INTO kadalink_stores (id, slug, owner_email, closed, payload, updated_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::timestamptz)
+       ON CONFLICT (id) DO UPDATE SET
+         slug = EXCLUDED.slug,
+         owner_email = EXCLUDED.owner_email,
+         closed = EXCLUDED.closed,
+         payload = EXCLUDED.payload,
+         updated_at = EXCLUDED.updated_at`,
+      [
+        savedStore.id,
+        savedStore.slug,
+        savedStore.ownerEmail.toLowerCase(),
+        Boolean(savedStore.closed),
+        JSON.stringify(savedStore),
+        nowIso
+      ]
+    );
+    return savedStore;
+  }
+
+  if (isVercel && !process.env.KADALINK_DATA_DIR && !hasBlobToken()) {
+    throw new Error('Cloud storage is unavailable on Vercel; store changes could not be saved.');
+  }
+
   const stores = await getAllStores();
   const index = stores.findIndex(
     (s) => s.id === store.id
@@ -834,15 +965,15 @@ export async function saveStore(store: Store): Promise<Store> {
   if (index >= 0) {
     savedStore = {
       ...store,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
     updatedStores = [...stores];
     updatedStores[index] = savedStore;
   } else {
     savedStore = {
       ...store,
-      createdAt: store.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: store.createdAt || nowIso,
+      updatedAt: nowIso,
     };
     updatedStores = [savedStore, ...stores];
   }
@@ -868,6 +999,19 @@ export async function saveStore(store: Store): Promise<Store> {
 }
 
 export async function deleteStore(id: string): Promise<boolean> {
+  if (isPostgresAvailable()) {
+    await ensurePgStoresSeeded();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_stores WHERE id = $1 AND closed = FALSE LIMIT 1',
+      [id]
+    );
+    const store = parseRowPayload<Store>(rows[0]);
+    if (!store) return false;
+    await saveStore({ ...store, closed: true });
+    return true;
+  }
+
   const stores = await getAllStores();
   const store = stores.find((candidate) => candidate.id === id && !candidate.closed);
   if (!store) return false;
@@ -881,6 +1025,14 @@ export async function deleteStore(id: string): Promise<boolean> {
 // -------------------------------------------------------------
 
 export async function getAllUsers(): Promise<User[]> {
+  if (isPostgresAvailable()) {
+    await ensurePgUsersSeeded();
+    const sql = await getSql();
+    const rows = await sql('SELECT payload FROM kadalink_users ORDER BY updated_at DESC');
+    const items = rows.map((r) => parseRowPayload<User>(r)).filter((u): u is User => u !== null);
+    return sanitizeLoadedUsers(items).users;
+  }
+
   const now = Date.now();
   if (memoryUsers && now - lastUsersSync < CACHE_TTL_MS) {
     return memoryUsers;
@@ -919,17 +1071,70 @@ export async function getAllUsers(): Promise<User[]> {
 }
 
 export async function getUserByEmail(email: string): Promise<User | null> {
-  const users = await getAllUsers();
   const normalized = email.trim().toLowerCase();
+  if (isPostgresAvailable()) {
+    await ensurePgUsersSeeded();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_users WHERE LOWER(email) = $1 LIMIT 1',
+      [normalized]
+    );
+    const user = parseRowPayload<User>(rows[0]);
+    return user ? sanitizeLoadedUsers([user]).users[0] : null;
+  }
+
+  const users = await getAllUsers();
   return users.find((u) => u.email.toLowerCase() === normalized) || null;
 }
 
 export async function getUserById(id: string): Promise<User | null> {
+  if (isPostgresAvailable()) {
+    await ensurePgUsersSeeded();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT payload FROM kadalink_users WHERE id = $1 LIMIT 1',
+      [id]
+    );
+    const user = parseRowPayload<User>(rows[0]);
+    return user ? sanitizeLoadedUsers([user]).users[0] : null;
+  }
+
   const users = await getAllUsers();
   return users.find((u) => u.id === id) || null;
 }
 
 export async function saveUser(user: User): Promise<User> {
+  if (isPostgresAvailable()) {
+    await ensurePgUsersSeeded();
+    const sql = await getSql();
+    const existingRows = await sql(
+      'SELECT payload FROM kadalink_users WHERE id = $1 OR LOWER(email) = $2 LIMIT 1',
+      [user.id, user.email.toLowerCase()]
+    );
+    const existing = parseRowPayload<User>(existingRows[0]);
+    const nextUser: User = existing ? { ...existing, ...user } : { ...user };
+    if ('onboardingDraft' in user && !user.onboardingDraft) {
+      delete nextUser.onboardingDraft;
+    }
+    if (isAdminEmail(nextUser.email) && nextUser.role !== 'admin') {
+      nextUser.role = 'admin';
+    }
+    await sql(
+      `INSERT INTO kadalink_users (id, email, payload, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW())
+       ON CONFLICT (email) DO UPDATE SET
+         id = EXCLUDED.id,
+         payload = EXCLUDED.payload,
+         updated_at = NOW()`,
+      [nextUser.id, nextUser.email.toLowerCase(), JSON.stringify(nextUser)]
+    );
+    return user;
+  }
+
+  if (isVercel && !process.env.KADALINK_DATA_DIR && !hasBlobToken()) {
+    throw new Error('Cloud storage is unavailable on Vercel; account changes could not be saved.');
+  }
+
   const users = await getAllUsers();
   const index = users.findIndex(
     (u) => u.id === user.id || u.email.toLowerCase() === user.email.toLowerCase()
@@ -969,6 +1174,16 @@ export async function saveUser(user: User): Promise<User> {
 }
 
 export async function deleteUser(id: string): Promise<boolean> {
+  if (isPostgresAvailable()) {
+    await ensurePgUsersSeeded();
+    const sql = await getSql();
+    const rows = await sql(
+      'DELETE FROM kadalink_users WHERE id = $1 RETURNING id',
+      [id]
+    );
+    return rows.length > 0;
+  }
+
   const users = await getAllUsers();
   const filtered = users.filter((u) => u.id !== id);
 
