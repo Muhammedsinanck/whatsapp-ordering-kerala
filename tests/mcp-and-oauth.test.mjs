@@ -195,7 +195,11 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.deepEqual(promptsList.response.result, { prompts: [] });
 
     const toolList = await mcp.handleMcpJsonRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, sellerA);
-    assert.equal(toolList.response.result.tools.length, 15);
+    assert.equal(toolList.response.result.tools.length, 14);
+    assert.equal(
+      toolList.response.result.tools.some((t) => t.name === 'generate_product_image'),
+      false
+    );
     for (const t of toolList.response.result.tools) {
       assert.ok(t.annotations);
       assert.equal(typeof t.annotations.readOnlyHint, 'boolean');

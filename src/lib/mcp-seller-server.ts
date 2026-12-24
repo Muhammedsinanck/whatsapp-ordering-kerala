@@ -25,7 +25,6 @@ import {
   issueMediaUploadToken,
   saveMediaAsset
 } from '@/lib/media-db';
-import { generateProductImageBuffer } from '@/lib/product-image-gen';
 import { TEMPLATES } from '@/lib/templates';
 import { sanitizeImageUrl } from '@/lib/vault';
 import type { SupportedLanguage } from '@/lib/i18n';
@@ -147,7 +146,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
               unit: { type: 'string' },
               description: { type: 'string' },
               category: { type: 'string' },
-              imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. You can also upload or generate photos later using upload_product_image, generate_product_image, or create_photo_upload_link.' },
+              imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. To attach photos you generate or the seller supplies, use upload_product_image or create_photo_upload_link.' },
               inStock: { type: 'boolean' }
             },
             required: ['name', 'price'],
@@ -230,7 +229,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
         unit: { type: 'string' },
         description: { type: 'string' },
         category: { type: 'string' },
-        imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. You can also use upload_product_image, generate_product_image, or create_photo_upload_link.' },
+        imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. To attach photos you generate or the seller supplies, use upload_product_image or create_photo_upload_link.' },
         inStock: { type: 'boolean' }
       },
       required: ['storeSlug', 'name', 'price'],
@@ -254,7 +253,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
         unit: { type: 'string' },
         description: { type: 'string' },
         category: { type: 'string' },
-        imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. Prefer upload_product_image or generate_product_image to host and attach directly.' },
+        imageUrl: { type: 'string', description: 'Optional public HTTPS image URL or /api/media/... path. Prefer upload_product_image to host and attach directly without duplicates.' },
         inStock: { type: 'boolean' }
       },
       required: ['storeSlug'],
@@ -334,24 +333,6 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
-  },
-  {
-    name: 'generate_product_image',
-    title: 'Generate & Attach Product Photo',
-    description: 'Generates a studio-quality product photo on KadaLink for an existing product, hosts it permanently at /api/media/<id>, and attaches it directly in place (no duplicates). Falls back with a 1-tap uploadUrl if image backends are busy.',
-    requiredScope: 'seller:write',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        storeSlug: { type: 'string' },
-        productId: { type: 'string' },
-        productName: { type: 'string' },
-        customPrompt: { type: 'string', description: 'Optional art-direction description (e.g., color, border style, background).' }
-      },
-      required: ['storeSlug'],
-      additionalProperties: false
-    },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   },
   {
     name: 'create_photo_upload_link',
@@ -1015,83 +996,6 @@ async function executeTool(
       });
     }
 
-    case 'generate_product_image': {
-      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
-      const productId = typeof args.productId === 'string' ? args.productId : undefined;
-      const productName = typeof args.productName === 'string' ? args.productName : undefined;
-      const customPrompt = typeof args.customPrompt === 'string' ? args.customPrompt.trim() : undefined;
-      if (!slug || (!productId && !productName)) {
-        return toolError('storeSlug and either productId or productName are required.');
-      }
-
-      const initialStore = await getStoreBySlug(slug);
-      if (!initialStore || initialStore.closed || !canManageStore(initialStore, auth)) {
-        return toolError(`Store "${slug}" was not found in your account.`);
-      }
-      const initialIdx = findProductIndex(initialStore.products, productId, productName);
-      if (initialIdx < 0) {
-        return toolError('Product not found in this store.');
-      }
-      const targetProduct = initialStore.products[initialIdx];
-
-      const generated = await generateProductImageBuffer({
-        productName: targetProduct.name,
-        storeName: initialStore.name,
-        category: targetProduct.category,
-        description: targetProduct.description,
-        customPrompt
-      });
-
-      if (!generated) {
-        const { token, expiresAt } = issueMediaUploadToken({
-          email: auth.email,
-          role: auth.role,
-          storeSlug: initialStore.slug,
-          productIds: [targetProduct.id]
-        });
-        return toolSuccess({
-          generated: false,
-          message:
-            'AI image generation backends are currently busy or rate-limited. Share this 1-tap upload link with the seller to upload/drop a photo directly to this product.',
-          uploadUrl: `${origin}/mcp-upload?token=${encodeURIComponent(token)}`,
-          expiresAt,
-          productId: targetProduct.id,
-          productName: targetProduct.name
-        });
-      }
-
-      return await withStoreWrite(async () => {
-        const store = await getStoreBySlug(slug);
-        if (!store || store.closed || !canManageStore(store, auth)) {
-          return toolError(`Store "${slug}" was not found in your account.`);
-        }
-        const idx = findProductIndex(store.products, targetProduct.id, targetProduct.name);
-        if (idx < 0) {
-          return toolError('Product no longer exists in this store.');
-        }
-
-        const asset = await saveMediaAsset({
-          ownerEmail: store.ownerEmail,
-          buffer: generated.buffer,
-          filename: `${store.products[idx].name}.webp`
-        });
-
-        const nextProducts = [...store.products];
-        nextProducts[idx] = { ...nextProducts[idx], imageUrl: asset.path };
-        await saveStore({ ...store, products: nextProducts });
-
-        return toolSuccess({
-          generated: true,
-          mediaId: asset.id,
-          imageUrl: `${origin}${asset.path}`,
-          relativeUrl: asset.path,
-          model: generated.model,
-          qualityTier: generated.qualityTier,
-          product: nextProducts[idx]
-        });
-      });
-    }
-
     case 'create_photo_upload_link': {
       const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
       if (!slug) return toolError('storeSlug is required.');
@@ -1230,7 +1134,7 @@ export async function handleMcpJsonRpc(
             },
             serverInfo: MCP_SERVER_INFO,
             instructions:
-              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, delivery settings, share links, and incoming orders. To attach product images without duplicates, use upload_product_image (imageBase64 or https sourceImageUrl), generate_product_image (auto-generates & attaches a studio photo), or create_photo_upload_link (1-tap signed upload page for photos generated in ChatGPT viewer or stored on device).'
+              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, delivery settings, share links, and incoming orders. When product photos are needed, generate them using your own built-in image tool (or accept seller-supplied images) and upload/attach them directly to existing products without duplicates using upload_product_image (imageBase64 or https sourceImageUrl), or provide create_photo_upload_link so the seller can drop photos from their device.'
           }
         }
       };
