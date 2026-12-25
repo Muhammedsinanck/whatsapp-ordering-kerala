@@ -69,16 +69,30 @@ interface McpToolAnnotations {
   openWorldHint: boolean;
 }
 
+export type McpRequiredScope = OAuthScope | 'none';
+
 export interface McpToolDefinition {
   name: string;
   title: string;
   description: string;
-  requiredScope: OAuthScope;
+  requiredScope: McpRequiredScope;
   inputSchema: Record<string, unknown>;
   annotations: McpToolAnnotations;
 }
 
 export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
+  {
+    name: 'list_store_themes',
+    title: 'List Store Themes',
+    description: 'Lists available KadaLink storefront themes (public, no sign-in required).',
+    requiredScope: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
   {
     name: 'get_seller_profile',
     title: 'Get Seller Profile',
@@ -121,7 +135,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'create_store',
     title: 'Create Store',
-    description: 'Creates and publishes a new live KadaLink WhatsApp storefront with at least one product.',
+    description: 'Creates and publishes a live public KadaLink storefront with at least one product. The seller’s business WhatsApp number and catalog will be visible to visitors. Obtain explicit approval before publishing.',
     requiredScope: 'seller:write',
     inputSchema: {
       type: 'object',
@@ -157,7 +171,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['name', 'whatsappNumber', 'products'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   },
   {
     name: 'update_store',
@@ -197,12 +211,12 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
   {
     name: 'delete_store',
     title: 'Delete Store',
-    description: 'Closes/removes a store owned by the seller. Requires confirm: true.',
+    description: 'Closes a storefront owned by the seller and hides it from visitors. The store record is retained. Requires confirm: true after the seller approves closing it.',
     requiredScope: 'seller:write',
     inputSchema: {
       type: 'object',
@@ -259,21 +273,22 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
   {
     name: 'delete_product',
     title: 'Delete Product',
-    description: 'Deletes a product from a store by productId or productName (case-insensitive).',
+    description: 'Removes a product from the public catalog by exact productId or case-insensitive productName. Requires confirm: true after the seller approves the removal.',
     requiredScope: 'seller:write',
     inputSchema: {
       type: 'object',
       properties: {
         storeSlug: { type: 'string' },
         productId: { type: 'string' },
-        productName: { type: 'string' }
+        productName: { type: 'string' },
+        confirm: { type: 'boolean', description: 'Must be true after the seller confirms removal.' }
       },
-      required: ['storeSlug'],
+      required: ['storeSlug', 'confirm'],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
@@ -311,7 +326,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       },
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
   },
   {
     name: 'upload_product_image',
@@ -332,7 +347,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
   {
     name: 'create_photo_upload_link',
@@ -472,6 +487,37 @@ function toolError(message: string) {
   };
 }
 
+function buildAuthChallengeResult(origin: string, resourceMetadataPath: string, requiredScope: OAuthScope) {
+  const cleanOrigin = origin.replace(/\/+$/, '');
+  const cleanMeta = resourceMetadataPath.startsWith('/') ? resourceMetadataPath : `/${resourceMetadataPath}`;
+  const scope = requiredScope === 'seller:write' ? 'seller:read seller:write' : requiredScope;
+  return {
+    content: [
+      {
+        type: 'text',
+        text: 'Sign in with Google to connect your KadaLink seller account and continue.'
+      }
+    ],
+    _meta: {
+      'mcp/www_authenticate': [
+        `Bearer resource_metadata="${cleanOrigin}${cleanMeta}", error="insufficient_scope", scope="${scope}", error_description="Connect your KadaLink account with Google to continue"`
+      ]
+    },
+    isError: true
+  };
+}
+
+function getPublicThemes() {
+  return Object.values(TEMPLATES).map((t) => ({
+    id: t.id,
+    name: t.name,
+    tagline: t.tagline,
+    badge: t.badge,
+    accentColor: t.accentColor,
+    description: t.description
+  }));
+}
+
 async function executeTool(
   toolName: string,
   args: Record<string, unknown>,
@@ -480,6 +526,9 @@ async function executeTool(
   const origin = auth.origin.replace(/\/+$/, '');
 
   switch (toolName) {
+    case 'list_store_themes':
+      return toolSuccess({ themes: getPublicThemes() });
+
     case 'get_seller_profile': {
       const user = await getUserByEmail(auth.email);
       const stores = isAdminAuth(auth)
@@ -789,13 +838,23 @@ async function executeTool(
         return toolError('storeSlug and either productId or productName are required.');
       }
 
+      if (args.confirm !== true) {
+        return toolError('Refusing to delete product without confirm: true.');
+      }
+
       return await withStoreWrite(async () => {
         const store = await getStoreBySlug(slug);
         if (!store || store.closed || !canManageStore(store, auth)) {
           return toolError(`Store "${slug}" was not found in your account.`);
         }
 
-        const idx = findProductIndex(store.products, productId, productName);
+        const matches = store.products.map((p, i) => ({ p, i })).filter(({ p }) =>
+          productId?.trim()
+            ? p.id === productId.trim()
+            : p.name.trim().toLowerCase() === productName?.trim().toLowerCase()
+        );
+        if (matches.length > 1) return toolError('More than one product matches. Use the exact productId.');
+        const idx = matches[0]?.i ?? -1;
         if (idx < 0) {
           return toolError('Product not found in this store.');
         }
@@ -1103,7 +1162,8 @@ function negotiateProtocolVersion(requested?: unknown): string {
 
 export async function handleMcpJsonRpc(
   message: JsonRpcRequest,
-  auth: McpAuthContext
+  auth: McpAuthContext | null,
+  opts?: { origin?: string; resourceMetadataPath?: string }
 ): Promise<{ response: JsonRpcResponse | null; protocolVersion?: string }> {
   if (!message || typeof message !== 'object' || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
     return {
@@ -1134,7 +1194,7 @@ export async function handleMcpJsonRpc(
             },
             serverInfo: MCP_SERVER_INFO,
             instructions:
-              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, delivery settings, share links, and incoming orders. When product photos are needed, generate them using your own built-in image tool (or accept seller-supplied images) and upload/attach them directly to existing products without duplicates using upload_product_image (imageBase64 or https sourceImageUrl), or provide create_photo_upload_link so the seller can drop photos from their device.'
+              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, delivery settings, share links, and incoming orders. For seller-approved product photos, attach supplied images using upload_product_image, or offer create_photo_upload_link. Only act on the connected seller’s stores. Explain the effects of writes and obtain explicit approval before publishing a new store, changing payment details, or removing products or stores. Do not initiate subscription purchases or send WhatsApp messages.'
           }
         }
       };
@@ -1154,7 +1214,13 @@ export async function handleMcpJsonRpc(
       };
 
     case 'tools/list': {
-      const tools = SELLER_MCP_TOOLS.map(({ requiredScope: _scope, ...publicTool }) => publicTool);
+      const tools = SELLER_MCP_TOOLS.map(({ requiredScope, ...publicTool }) => ({
+        ...publicTool,
+        securitySchemes:
+          requiredScope === 'none'
+            ? [{ type: 'noauth' }]
+            : [{ type: 'oauth2', scopes: [requiredScope] }]
+      }));
       return {
         response: {
           jsonrpc: '2.0',
@@ -1195,14 +1261,46 @@ export async function handleMcpJsonRpc(
         };
       }
 
-      if (!hasScope(auth.scopes, def.requiredScope)) {
-        throw new InsufficientScopeError(def.requiredScope);
-      }
-
       const args =
         params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
           ? (params.arguments as Record<string, unknown>)
           : {};
+
+      if (def.requiredScope === 'none') {
+        const result = toolSuccess({ themes: getPublicThemes() });
+        return {
+          response: {
+            jsonrpc: '2.0',
+            id,
+            result
+          }
+        };
+      }
+
+      if (!auth) {
+        const challengeOrigin = opts?.origin || '';
+        const metaPath = opts?.resourceMetadataPath || '/.well-known/oauth-protected-resource/api/mcp/public';
+        return {
+          response: {
+            jsonrpc: '2.0',
+            id,
+            result: buildAuthChallengeResult(challengeOrigin, metaPath, def.requiredScope)
+          }
+        };
+      }
+
+      if (!hasScope(auth.scopes, def.requiredScope)) {
+        if (opts?.resourceMetadataPath) {
+          return {
+            response: {
+              jsonrpc: '2.0',
+              id,
+              result: buildAuthChallengeResult(auth.origin, opts.resourceMetadataPath, def.requiredScope)
+            }
+          };
+        }
+        throw new InsufficientScopeError(def.requiredScope);
+      }
 
       const result = await executeTool(toolName, args, auth);
       return {

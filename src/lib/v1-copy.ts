@@ -1541,3 +1541,10 @@ export const MCP_UPLOAD_COPY = defineCopy({
     linkExpires: 'هذا الرابط الآمن مخصص لمتجرك فقط وتنتهي صلاحيته تلقائياً.'
   }
 });
+
+export const PUBLIC_INFO_COPY = defineCopy({
+  en: { plugin: 'ChatGPT integration', privacy: 'Privacy', terms: 'Terms', support: 'Support', home: 'Home', english: 'Policy information is available in English.' },
+  ml: { plugin: 'ChatGPT സംയോജനം', privacy: 'സ്വകാര്യത', terms: 'നിബന്ധനകൾ', support: 'സഹായം', home: 'ഹോം', english: 'നയ വിവരങ്ങൾ ഇംഗ്ലീഷിൽ ലഭ്യമാണ്.' },
+  hi: { plugin: 'ChatGPT इंटीग्रेशन', privacy: 'गोपनीयता', terms: 'शर्तें', support: 'सहायता', home: 'होम', english: 'नीति संबंधी जानकारी अंग्रेज़ी में उपलब्ध है।' },
+  ar: { plugin: 'تكامل ChatGPT', privacy: 'الخصوصية', terms: 'الشروط', support: 'الدعم', home: 'الرئيسية', english: 'معلومات السياسة متوفرة باللغة الإنجليزية.' },
+});

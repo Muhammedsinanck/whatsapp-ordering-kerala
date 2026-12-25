@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { NextRequest } from 'next/server';
+import { ensureKadalinkSchema, getSql, isPostgresAvailable } from '@/lib/postgres';
 import { decryptVaultPayload, encryptVaultPayload, hmacVaultDigest } from '@/lib/vault';
 
 export const OAUTH_SCOPES = ['seller:read', 'seller:write'] as const;
@@ -72,15 +73,57 @@ export interface OAuthRefreshTokenPayload {
   exp: number;
 }
 
-// In-memory replay & revocation caches (best-effort across serverless invocations)
-const usedCodeJtis = new Map<string, number>();
-const revokedJtis = new Map<string, number>();
+// Production replay/revocation state must be shared across serverless workers.
+// Only isolated local development may use a process-local cache.
+const invalidatedJtis = new Map<string, number>();
 
-function pruneMap(map: Map<string, number>, nowSec: number): void {
-  if (map.size < 2000) return;
-  for (const [k, exp] of map.entries()) {
-    if (exp <= nowSec) map.delete(k);
+function useDurableOAuthState(): boolean {
+  if (isPostgresAvailable()) return true;
+  if (process.env.VERCEL && !process.env.KADALINK_DATA_DIR) {
+    throw new Error('Persistent OAuth state requires DATABASE_URL on Vercel.');
   }
+  return false;
+}
+
+function pruneLocalOAuthState(nowSec: number): void {
+  for (const [jti, exp] of invalidatedJtis) {
+    if (exp <= nowSec) invalidatedJtis.delete(jti);
+  }
+}
+
+async function isInvalidated(jti: string): Promise<boolean> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (useDurableOAuthState()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    const rows = await sql(
+      'SELECT jti FROM kadalink_oauth_invalidations WHERE jti = $1 AND expires_at > $2',
+      [jti, nowSec]
+    );
+    return rows.length > 0;
+  }
+  pruneLocalOAuthState(nowSec);
+  return invalidatedJtis.has(jti);
+}
+
+async function invalidateOnce(jti: string, exp: number): Promise<boolean> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (exp <= nowSec) return false;
+  if (useDurableOAuthState()) {
+    await ensureKadalinkSchema();
+    const sql = await getSql();
+    // Expired rows are safe to remove; token JTIs are random and never reused.
+    await sql('DELETE FROM kadalink_oauth_invalidations WHERE expires_at <= $1', [nowSec]);
+    const rows = await sql(
+      'INSERT INTO kadalink_oauth_invalidations (jti, expires_at) VALUES ($1, $2) ON CONFLICT (jti) DO NOTHING RETURNING jti',
+      [jti, exp]
+    );
+    return rows.length === 1;
+  }
+  pruneLocalOAuthState(nowSec);
+  if (invalidatedJtis.has(jti)) return false;
+  invalidatedJtis.set(jti, exp);
+  return true;
 }
 
 function constantTimeEqualStr(a: string, b: string): boolean {
@@ -124,10 +167,11 @@ export function buildOAuthCorsHeaders(): Record<string, string> {
   };
 }
 
-export function buildProtectedResourceMetadata(origin: string) {
+export function buildProtectedResourceMetadata(origin: string, resourcePath = '/api/mcp') {
   const cleanOrigin = origin.replace(/\/+$/, '');
+  const cleanPath = resourcePath.startsWith('/') ? resourcePath.replace(/\/+$/, '') : `/${resourcePath.replace(/\/+$/, '')}`;
   return {
-    resource: getMcpResourceUrl(cleanOrigin),
+    resource: `${cleanOrigin}${cleanPath}`,
     authorization_servers: [cleanOrigin],
     scopes_supported: [...OAUTH_SCOPES],
     bearer_methods_supported: ['header'],
@@ -157,12 +201,13 @@ export function buildAuthorizationServerMetadata(origin: string) {
 
 export function buildWwwAuthenticateHeader(
   origin: string,
-  opts?: { error?: string; errorDescription?: string; scope?: string }
+  opts?: { error?: string; errorDescription?: string; scope?: string; resourceMetadataPath?: string }
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, '');
+  const metadataPath = opts?.resourceMetadataPath || '/.well-known/oauth-protected-resource';
   const parts: string[] = [
     'realm="kadalink-mcp"',
-    `resource_metadata="${cleanOrigin}/.well-known/oauth-protected-resource"`
+    `resource_metadata="${cleanOrigin}${metadataPath}"`
   ];
   if (opts?.error) {
     parts.push(`error="${opts.error.replace(/"/g, '')}"`);
@@ -535,16 +580,19 @@ export function issueAuthorizationCode(
   return encodeEncrypted('kla1', payload);
 }
 
-export function consumeAuthorizationCode(code: string): AuthorizationCodePayload | null {
+export function readAuthorizationCode(code: string): AuthorizationCodePayload | null {
   const payload = decodeEncrypted<AuthorizationCodePayload>('kla1', code);
   if (!payload || !payload.jti || !payload.clientId || !payload.email || !payload.codeChallenge) {
     return null;
   }
   const nowSec = Math.floor(Date.now() / 1000);
   if (payload.exp <= nowSec) return null;
-  pruneMap(usedCodeJtis, nowSec);
-  if (usedCodeJtis.has(payload.jti)) return null;
-  usedCodeJtis.set(payload.jti, payload.exp);
+  return payload;
+}
+
+export async function consumeAuthorizationCode(code: string): Promise<AuthorizationCodePayload | null> {
+  const payload = readAuthorizationCode(code);
+  if (!payload || !(await invalidateOnce(payload.jti, payload.exp))) return null;
   return payload;
 }
 
@@ -602,16 +650,15 @@ function normalizeResourceUrl(value: string): string {
   }
 }
 
-export function verifyAccessToken(
+export async function verifyAccessToken(
   token: string,
   expectedResource?: string
-): OAuthAccessTokenPayload | null {
+): Promise<OAuthAccessTokenPayload | null> {
   const payload = decodeEncrypted<OAuthAccessTokenPayload>('klt1', token);
   if (!payload || payload.typ !== 'access' || !payload.jti || !payload.email) return null;
   const nowSec = Math.floor(Date.now() / 1000);
   if (payload.exp <= nowSec) return null;
-  pruneMap(revokedJtis, nowSec);
-  if (revokedJtis.has(payload.jti)) return null;
+  if (await isInvalidated(payload.jti)) return null;
   if (expectedResource && payload.resource) {
     const normalizedTokenResource = normalizeResourceUrl(payload.resource);
     const normalizedExpected = normalizeResourceUrl(expectedResource);
@@ -621,36 +668,43 @@ export function verifyAccessToken(
     } catch {
       expectedOrigin = '';
     }
+    const allowedOnSameOrigin = expectedOrigin
+      ? new Set([expectedOrigin, `${expectedOrigin}/api/mcp`, `${expectedOrigin}/api/mcp/public`])
+      : new Set<string>();
     const matchesExact = normalizedTokenResource === normalizedExpected;
-    const matchesOriginRoot = Boolean(expectedOrigin && normalizedTokenResource === expectedOrigin);
-    if (!matchesExact && !matchesOriginRoot) {
+    const matchesSameOriginMcp = allowedOnSameOrigin.has(normalizedTokenResource);
+    if (!matchesExact && !matchesSameOriginMcp) {
       return null;
     }
   }
   return payload;
 }
 
-export function verifyRefreshToken(token: string): OAuthRefreshTokenPayload | null {
+export async function verifyRefreshToken(token: string): Promise<OAuthRefreshTokenPayload | null> {
   const payload = decodeEncrypted<OAuthRefreshTokenPayload>('klr1', token);
   if (!payload || payload.typ !== 'refresh' || !payload.jti || !payload.email) return null;
   const nowSec = Math.floor(Date.now() / 1000);
   if (payload.exp <= nowSec) return null;
-  pruneMap(revokedJtis, nowSec);
-  if (revokedJtis.has(payload.jti)) return null;
+  if (await isInvalidated(payload.jti)) return null;
   return payload;
 }
 
-export function revokeToken(token: string): void {
+export async function consumeRefreshToken(token: string): Promise<OAuthRefreshTokenPayload | null> {
+  const payload = await verifyRefreshToken(token);
+  if (!payload || !(await invalidateOnce(payload.jti, payload.exp))) return null;
+  return payload;
+}
+
+export async function revokeToken(token: string): Promise<void> {
   const nowSec = Math.floor(Date.now() / 1000);
-  pruneMap(revokedJtis, nowSec);
   const access = decodeEncrypted<OAuthAccessTokenPayload>('klt1', token);
   if (access?.jti && access.exp > nowSec) {
-    revokedJtis.set(access.jti, access.exp);
+    await invalidateOnce(access.jti, access.exp);
     return;
   }
   const refresh = decodeEncrypted<OAuthRefreshTokenPayload>('klr1', token);
   if (refresh?.jti && refresh.exp > nowSec) {
-    revokedJtis.set(refresh.jti, refresh.exp);
+    await invalidateOnce(refresh.jti, refresh.exp);
   }
 }
 

@@ -8,6 +8,10 @@ let schemaReadyForUrl = '';
 export function getPostgresUrl(): string {
   // Keep local dev and automated tests strictly isolated on local disk when KADALINK_DATA_DIR is set.
   if (process.env.KADALINK_DATA_DIR) return '';
+  if (process.env.VERCEL_ENV === 'preview') {
+    const previewUrl = (process.env.PREVIEW_DB_DATABASE_URL || process.env.PREVIEW_DB_POSTGRES_URL || '').trim();
+    if (previewUrl) return previewUrl;
+  }
   return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
 }
 
@@ -93,6 +97,14 @@ export async function ensureKadalinkSchema(): Promise<void> {
       )
     `);
     await sql(`CREATE INDEX IF NOT EXISTS idx_kadalink_media_owner_lower ON kadalink_media (LOWER(owner_email))`);
+
+    await sql(`
+      CREATE TABLE IF NOT EXISTS kadalink_oauth_invalidations (
+        jti TEXT PRIMARY KEY,
+        expires_at BIGINT NOT NULL
+      )
+    `);
+    await sql(`CREATE INDEX IF NOT EXISTS idx_kadalink_oauth_invalidation_expiry ON kadalink_oauth_invalidations (expires_at)`);
 
     schemaReadyForUrl = url;
   })().catch((err) => {

@@ -22,6 +22,13 @@ export async function GET(request: NextRequest) {
 
   if (error || !code) {
     console.warn('Google OAuth error or missing code:', error);
+    const nextCookie = request.cookies.get('kadalink_oauth_next')?.value;
+    if (isSafeOAuthAuthorizeNext(nextCookie)) {
+      const sep = nextCookie!.includes('?') ? '&' : '?';
+      return NextResponse.redirect(
+        `${baseUrl}${nextCookie}${sep}choose=1&error=${encodeURIComponent(error || 'Authorization was cancelled')}`
+      );
+    }
     return NextResponse.redirect(`${baseUrl}/login?error=${encodeURIComponent(error || 'Authorization was cancelled')}`);
   }
 

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
+import PublicInfoLinks from '@/components/PublicInfoLinks';
 import GoogleSignInModal from '@/components/GoogleSignInModal';
 import ThemeDemoSlideshow from '@/components/ThemeDemoSlideshow';
 import HowItWorksAnimated from '@/components/HowItWorksAnimated';
@@ -335,10 +336,11 @@ export default function HomeClient({
 
       {/* Minimal Non-Repetitive Footer */}
       <footer className="mt-auto pt-5 pb-24 sm:pb-5 border-t border-slate-200 bg-slate-50 text-slate-600 text-xs">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-2">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3">
           <span className="font-extrabold text-slate-900 text-xs">
             Kada<span className="text-emerald-600">Link</span>
           </span>
+          <PublicInfoLinks />
           <Link
             href="/login"
             data-ai-target="nav-footer-login"

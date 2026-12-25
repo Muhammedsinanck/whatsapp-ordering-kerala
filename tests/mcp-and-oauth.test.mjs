@@ -94,10 +94,10 @@ test('OAuth 2.1 metadata, DCR, redirect URI checks, PKCE S256, and safe next all
     scopes: ['seller:read', 'seller:write'],
     resource: 'https://karadalink.vercel.app/api/mcp'
   });
-  const firstUse = oauth.consumeAuthorizationCode(code);
+  const firstUse = await oauth.consumeAuthorizationCode(code);
   assert.ok(firstUse);
   assert.equal(firstUse.email, 'seller-a@example.com');
-  assert.equal(oauth.consumeAuthorizationCode(code), null);
+  assert.equal(await oauth.consumeAuthorizationCode(code), null);
 
   // Token issuance, verification, resource check, and revocation
   const pair = oauth.issueTokenPair({
@@ -107,13 +107,13 @@ test('OAuth 2.1 metadata, DCR, redirect URI checks, PKCE S256, and safe next all
     scopes: ['seller:read', 'seller:write'],
     resource: 'https://karadalink.vercel.app/api/mcp'
   });
-  const okAccess = oauth.verifyAccessToken(pair.access_token, 'https://karadalink.vercel.app/api/mcp');
+  const okAccess = await oauth.verifyAccessToken(pair.access_token, 'https://karadalink.vercel.app/api/mcp');
   assert.ok(okAccess);
   assert.equal(okAccess.email, 'seller-a@example.com');
-  assert.equal(oauth.verifyAccessToken(pair.access_token, 'https://karadalink.vercel.app/api/mcp')?.email, 'seller-a@example.com');
-  assert.equal(oauth.verifyAccessToken(pair.access_token, 'https://other.example.com/api/mcp'), null);
+  assert.equal((await oauth.verifyAccessToken(pair.access_token, 'https://karadalink.vercel.app/api/mcp'))?.email, 'seller-a@example.com');
+  assert.equal(await oauth.verifyAccessToken(pair.access_token, 'https://other.example.com/api/mcp'), null);
 
-  // Origin-root resource indicator is accepted for the same origin, rejected for foreign origins
+  // Origin-root & /api/mcp/public resource indicators are accepted for the same origin, rejected for foreign origins
   const originRootPair = oauth.issueTokenPair({
     clientId: pubReg.client.client_id,
     email: 'seller-a@example.com',
@@ -122,19 +122,37 @@ test('OAuth 2.1 metadata, DCR, redirect URI checks, PKCE S256, and safe next all
     resource: 'https://karadalink.vercel.app'
   });
   assert.equal(
-    oauth.verifyAccessToken(originRootPair.access_token, 'https://karadalink.vercel.app/api/mcp')?.email,
+    (await oauth.verifyAccessToken(originRootPair.access_token, 'https://karadalink.vercel.app/api/mcp'))?.email,
     'seller-a@example.com'
   );
   assert.equal(
-    oauth.verifyAccessToken(originRootPair.access_token, 'https://evil.example.com/api/mcp'),
+    await oauth.verifyAccessToken(originRootPair.access_token, 'https://evil.example.com/api/mcp'),
     null
   );
 
-  assert.ok(oauth.verifyRefreshToken(pair.refresh_token));
-  oauth.revokeToken(pair.access_token);
-  oauth.revokeToken(pair.refresh_token);
-  assert.equal(oauth.verifyAccessToken(pair.access_token), null);
-  assert.equal(oauth.verifyRefreshToken(pair.refresh_token), null);
+  const mixedPair = oauth.issueTokenPair({
+    clientId: pubReg.client.client_id,
+    email: 'seller-a@example.com',
+    role: 'seller',
+    scopes: ['seller:read', 'seller:write'],
+    resource: 'https://karadalink.vercel.app/api/mcp/public'
+  });
+  assert.equal(
+    (await oauth.verifyAccessToken(mixedPair.access_token, 'https://karadalink.vercel.app/api/mcp/public'))?.email,
+    'seller-a@example.com'
+  );
+  assert.equal(
+    await oauth.verifyAccessToken(mixedPair.access_token, 'https://evil.example.com/api/mcp/public'),
+    null
+  );
+
+  assert.ok(await oauth.verifyRefreshToken(pair.refresh_token));
+  const refreshClaims = await Promise.all([oauth.consumeRefreshToken(pair.refresh_token), oauth.consumeRefreshToken(pair.refresh_token)]);
+  assert.equal(refreshClaims.filter(Boolean).length, 1);
+  await oauth.revokeToken(pair.access_token);
+  await oauth.revokeToken(pair.refresh_token);
+  assert.equal(await oauth.verifyAccessToken(pair.access_token), null);
+  assert.equal(await oauth.verifyRefreshToken(pair.refresh_token), null);
 
   // Consent CSRF
   const csrf = oauth.issueConsentCsrf('seller-a@example.com');
@@ -195,14 +213,53 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.deepEqual(promptsList.response.result, { prompts: [] });
 
     const toolList = await mcp.handleMcpJsonRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, sellerA);
-    assert.equal(toolList.response.result.tools.length, 14);
+    assert.equal(toolList.response.result.tools.length, 15);
     assert.equal(
       toolList.response.result.tools.some((t) => t.name === 'generate_product_image'),
       false
     );
+    const themesTool = toolList.response.result.tools.find((t) => t.name === 'list_store_themes');
+    assert.deepEqual(themesTool.securitySchemes, [{ type: 'noauth' }]);
+    const createTool = toolList.response.result.tools.find((t) => t.name === 'create_store');
+    assert.deepEqual(createTool.securitySchemes, [{ type: 'oauth2', scopes: ['seller:write'] }]);
+
+    // Mixed / On-Demand Auth checks (auth = null)
+    const anonInit = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 301, method: 'initialize', params: { protocolVersion: '2025-11-25' } },
+      null,
+      { origin: 'https://karadalink.vercel.app', resourceMetadataPath: '/.well-known/oauth-protected-resource/api/mcp/public' }
+    );
+    assert.equal(anonInit.response.result.serverInfo.name, 'kadalink-seller-mcp');
+
+    const anonThemes = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 302, method: 'tools/call', params: { name: 'list_store_themes', arguments: {} } },
+      null,
+      { origin: 'https://karadalink.vercel.app', resourceMetadataPath: '/.well-known/oauth-protected-resource/api/mcp/public' }
+    );
+    assert.equal(anonThemes.response.result.isError, false);
+    assert.ok(anonThemes.response.result.structuredContent.themes.length >= 6);
+
+    const anonCreate = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 303,
+        method: 'tools/call',
+        params: {
+          name: 'create_store',
+          arguments: { name: 'Cake Shop', whatsappNumber: '919876543210', products: [{ name: 'Cake', price: 500 }] }
+        }
+      },
+      null,
+      { origin: 'https://karadalink.vercel.app', resourceMetadataPath: '/.well-known/oauth-protected-resource/api/mcp/public' }
+    );
+    assert.equal(anonCreate.response.result.isError, true);
+    const wwwMeta = anonCreate.response.result._meta['mcp/www_authenticate'];
+    assert.ok(Array.isArray(wwwMeta) && wwwMeta[0].includes('/.well-known/oauth-protected-resource/api/mcp/public'));
     for (const t of toolList.response.result.tools) {
       assert.ok(t.annotations);
       assert.equal(typeof t.annotations.readOnlyHint, 'boolean');
+      assert.equal(typeof t.annotations.destructiveHint, 'boolean');
+      assert.equal(typeof t.annotations.openWorldHint, 'boolean');
       assert.equal(t.requiredScope, undefined);
     }
 
@@ -305,12 +362,22 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.equal(updatedProd.response.result.structuredContent.product.price, 95);
     assert.equal(updatedProd.response.result.structuredContent.product.inStock, false);
 
+    const unconfirmedProductDeletion = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 120, method: 'tools/call', params: { name: 'delete_product', arguments: { storeSlug: slug, productName: 'Vanilla Cupcake' } } },
+      sellerA
+    );
+    assert.equal(unconfirmedProductDeletion.response.result.isError, true);
+    const partialProductDeletion = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 121, method: 'tools/call', params: { name: 'delete_product', arguments: { storeSlug: slug, productName: 'Vanilla', confirm: true } } },
+      sellerA
+    );
+    assert.equal(partialProductDeletion.response.result.isError, true);
     const delProd = await mcp.handleMcpJsonRpc(
       {
         jsonrpc: '2.0',
         id: 12,
         method: 'tools/call',
-        params: { name: 'delete_product', arguments: { storeSlug: slug, productName: 'Vanilla Cupcake' } }
+        params: { name: 'delete_product', arguments: { storeSlug: slug, productName: 'Vanilla Cupcake', confirm: true } }
       },
       sellerA
     );

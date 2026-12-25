@@ -32,7 +32,13 @@ export async function GET(request: NextRequest) {
   }
   const token = authHeader.slice(7).trim();
   const resourceUrl = getMcpResourceUrl(origin);
-  if (!verifyAccessToken(token, resourceUrl)) {
+  let verified;
+  try {
+    verified = await verifyAccessToken(token, resourceUrl);
+  } catch {
+    return authUnavailable();
+  }
+  if (!verified) {
     return unauthorized(origin, 'invalid_token', 'Access token is invalid or expired.');
   }
   return new NextResponse('Method Not Allowed. Use POST for Streamable HTTP MCP requests.', {
@@ -49,6 +55,13 @@ export async function DELETE() {
     status: 204,
     headers: buildOAuthCorsHeaders()
   });
+}
+
+function authUnavailable() {
+  return NextResponse.json(
+    { jsonrpc: '2.0', id: null, error: { code: -32003, message: 'Authorization service temporarily unavailable.' } },
+    { status: 503, headers: { ...buildOAuthCorsHeaders(), 'Cache-Control': 'no-store' } }
+  );
 }
 
 function unauthorized(origin: string, error?: string, description?: string) {
@@ -113,7 +126,12 @@ export async function POST(request: NextRequest) {
 
   const token = authHeader.slice(7).trim();
   const resourceUrl = getMcpResourceUrl(origin);
-  const verified = verifyAccessToken(token, resourceUrl);
+  let verified;
+  try {
+    verified = await verifyAccessToken(token, resourceUrl);
+  } catch {
+    return authUnavailable();
+  }
   if (!verified) {
     return unauthorized(origin, 'invalid_token', 'Access token is invalid or expired.');
   }

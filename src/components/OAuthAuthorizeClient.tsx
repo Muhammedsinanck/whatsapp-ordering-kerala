@@ -32,6 +32,7 @@ interface OAuthAuthorizeClientProps {
   scopes?: OAuthScope[];
   csrfToken?: string;
   returnPath?: string;
+  initialError?: string;
   params?: {
     client_id: string;
     redirect_uri: string;
@@ -52,13 +53,14 @@ export default function OAuthAuthorizeClient({
   scopes = [],
   csrfToken,
   returnPath,
+  initialError,
   params
 }: OAuthAuthorizeClientProps) {
   const { copy: c, isRTL } = useLocalizedCopy(OAUTH_COPY);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError || '');
   const [submitting, setSubmitting] = useState(false);
 
   const handleDecision = async (decision: 'allow' | 'deny') => {
@@ -120,7 +122,10 @@ export default function OAuthAuthorizeClient({
     setSubmitting(true);
     try {
       await clearStoredUser();
-      window.location.reload();
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('choose', '1');
+      nextUrl.searchParams.delete('error');
+      window.location.href = nextUrl.toString();
     } catch {
       setSubmitting(false);
     }

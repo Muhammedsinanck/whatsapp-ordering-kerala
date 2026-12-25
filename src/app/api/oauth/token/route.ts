@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   buildOAuthCorsHeaders,
   consumeAuthorizationCode,
+  consumeRefreshToken,
+  readAuthorizationCode,
   getMcpResourceUrl,
   getPublicOrigin,
   issueTokenPair,
@@ -123,7 +125,7 @@ export async function POST(request: NextRequest) {
       return tokenError('invalid_request', 'code and code_verifier are required.');
     }
 
-    const record = consumeAuthorizationCode(code);
+    const record = readAuthorizationCode(code);
     if (!record) {
       return tokenError('invalid_grant', 'Authorization code is invalid, expired, or already used.');
     }
@@ -138,6 +140,14 @@ export async function POST(request: NextRequest) {
 
     if (!verifyPkceS256(codeVerifier, record.codeChallenge)) {
       return tokenError('invalid_grant', 'PKCE code_verifier validation failed.');
+    }
+
+    try {
+      if (!(await consumeAuthorizationCode(code))) {
+        return tokenError('invalid_grant', 'Authorization code is invalid, expired, or already used.');
+      }
+    } catch {
+      return tokenError('temporarily_unavailable', 'Authorization service temporarily unavailable.', 503);
     }
 
     const tokens = issueTokenPair({
@@ -164,7 +174,12 @@ export async function POST(request: NextRequest) {
       return tokenError('invalid_request', 'refresh_token is required.');
     }
 
-    const record = verifyRefreshToken(refreshToken);
+    let record;
+    try {
+      record = await verifyRefreshToken(refreshToken);
+    } catch {
+      return tokenError('temporarily_unavailable', 'Authorization service temporarily unavailable.', 503);
+    }
     if (!record) {
       return tokenError('invalid_grant', 'Refresh token is invalid, expired, or revoked.');
     }
@@ -176,6 +191,14 @@ export async function POST(request: NextRequest) {
     const requestedScopes = body.scope ? parseScopes(body.scope) : record.scopes;
     const allowedScopes = requestedScopes.filter((s) => record.scopes.includes(s));
     const scopes = allowedScopes.length > 0 ? allowedScopes : record.scopes;
+
+    try {
+      if (!(await consumeRefreshToken(refreshToken))) {
+        return tokenError('invalid_grant', 'Refresh token is invalid, expired, or revoked.');
+      }
+    } catch {
+      return tokenError('temporarily_unavailable', 'Authorization service temporarily unavailable.', 503);
+    }
 
     const tokens = issueTokenPair({
       clientId: record.clientId,

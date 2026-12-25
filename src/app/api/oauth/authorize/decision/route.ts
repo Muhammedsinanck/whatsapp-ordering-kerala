@@ -97,10 +97,13 @@ export async function POST(request: NextRequest) {
       const parsedResource = new URL(rawResource);
       const parsedOrigin = new URL(origin);
       const normalizedPath = parsedResource.pathname.replace(/\/+$/, '');
-      if (parsedResource.origin !== parsedOrigin.origin || (normalizedPath && normalizedPath !== '/api/mcp')) {
+      if (
+        parsedResource.origin !== parsedOrigin.origin ||
+        (normalizedPath && normalizedPath !== '/api/mcp' && normalizedPath !== '/api/mcp/public')
+      ) {
         return NextResponse.json({ error: 'Invalid OAuth resource indicator.' }, { status: 400 });
       }
-      resource = canonicalResource;
+      resource = normalizedPath === '/api/mcp/public' ? `${parsedOrigin.origin}/api/mcp/public` : canonicalResource;
     } catch {
       return NextResponse.json({ error: 'Invalid OAuth resource indicator.' }, { status: 400 });
     }

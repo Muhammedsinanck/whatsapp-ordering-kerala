@@ -9,9 +9,9 @@ export async function OPTIONS() {
 
 export async function POST(request: NextRequest) {
   const cors = buildOAuthCorsHeaders();
+  let token = '';
   try {
     const contentType = (request.headers.get('content-type') || '').toLowerCase();
-    let token = '';
     if (contentType.includes('application/json')) {
       const json = (await request.json()) as { token?: unknown };
       if (typeof json?.token === 'string') token = json.token.trim();
@@ -19,11 +19,19 @@ export async function POST(request: NextRequest) {
       const params = new URLSearchParams(await request.text());
       token = (params.get('token') || '').trim();
     }
-    if (token) {
-      revokeToken(token);
-    }
   } catch {
-    // Per RFC 7009, always respond 200 OK even for unknown/malformed tokens
+    // Unknown/malformed tokens intentionally return HTTP 200.
+  }
+  if (token) {
+    try {
+      await revokeToken(token);
+    } catch {
+      // Do not report successful revocation when the durable state store is unavailable.
+      return NextResponse.json(
+        { error: 'temporarily_unavailable' },
+        { status: 503, headers: { ...cors, 'Cache-Control': 'no-store' } }
+      );
+    }
   }
 
   return new NextResponse(null, {
