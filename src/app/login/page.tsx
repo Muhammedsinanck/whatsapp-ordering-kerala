@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, Suspense, type FormEvent } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getStoredUser, clearStoredUser } from '@/lib/auth';
 import { GoogleUser } from '@/types';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
-import { LOGIN_EXTRA_COPY } from '@/lib/v1-copy';
+import { LOGIN_EXTRA_COPY, OAUTH_COPY } from '@/lib/v1-copy';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import {
   Store,
@@ -27,9 +27,13 @@ function LoginContent() {
   const { lang, isRTL } = useLanguage();
   const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
   const loginExtra = LOGIN_EXTRA_COPY[lang] || LOGIN_EXTRA_COPY.en;
+  const oauthCopy = OAUTH_COPY[lang] || OAUTH_COPY.en;
   const [currentUser, setCurrentUser] = useState<GoogleUser | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
   const [showOAuthHelp, setShowOAuthHelp] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
 
   useEffect(() => {
     setCurrentUser(getStoredUser());
@@ -45,6 +49,29 @@ function LoginContent() {
 
   const handleGoogleOAuthRedirect = () => {
     window.location.href = '/api/auth/google?next=/';
+  };
+
+  const handleEmailSignIn = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+    setSigningIn(true);
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setErrorMessage(data.error || oauthCopy.actionFailed);
+        setSigningIn(false);
+        return;
+      }
+      window.location.href = '/dashboard';
+    } catch {
+      setErrorMessage(oauthCopy.actionFailed);
+      setSigningIn(false);
+    }
   };
 
   return (
@@ -197,6 +224,51 @@ function LoginContent() {
                 </svg>
                 <span className="group-hover:text-emerald-700 transition-colors">{d.continueGoogle}</span>
               </button>
+
+              <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                <div className="h-px bg-slate-200 flex-1" />
+                <span>{oauthCopy.orEmailLogin}</span>
+                <div className="h-px bg-slate-200 flex-1" />
+              </div>
+
+              <form onSubmit={handleEmailSignIn} className="space-y-3">
+                <div className="space-y-1">
+                  <label htmlFor="login-email" className="block text-[11px] font-bold text-slate-700">
+                    {oauthCopy.emailLabel}
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="seller@example.com"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="login-password" className="block text-[11px] font-bold text-slate-700">
+                    {oauthCopy.passwordLabel}
+                  </label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={signingIn}
+                  data-ai-target="btn-login-email-signin"
+                  data-ai-action="Sign in with email and password"
+                  className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors disabled:opacity-60"
+                >
+                  {signingIn ? oauthCopy.signingInBtn : oauthCopy.signInBtn}
+                </button>
+              </form>
 
               <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 space-y-2 text-xs text-slate-600">
                 <div className="flex items-center gap-2 text-slate-800 font-semibold">

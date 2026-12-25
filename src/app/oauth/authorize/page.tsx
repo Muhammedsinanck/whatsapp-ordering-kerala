@@ -1,5 +1,4 @@
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import OAuthAuthorizeClient from '@/components/OAuthAuthorizeClient';
 import { getUserByEmail } from '@/lib/db';
 import {
@@ -34,7 +33,6 @@ export default async function OAuthAuthorizePage({
   const codeChallenge = readParam(sp, 'code_challenge');
   const codeChallengeMethod = readParam(sp, 'code_challenge_method');
   const resource = readParam(sp, 'resource');
-  const choose = readParam(sp, 'choose');
   const initialError = readParam(sp, 'error');
 
   if (responseType !== 'code') {
@@ -111,16 +109,6 @@ export default async function OAuthAuthorizePage({
   qs.set('code_challenge_method', 'S256');
   if (resource) qs.set('resource', resource);
   const returnPath = `/oauth/authorize?${qs.toString()}`;
-
-  const googleConfigured = Boolean(
-    (process.env.GOOGLE_CLIENT_ID || process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID) &&
-      process.env.GOOGLE_CLIENT_SECRET
-  );
-
-  // Jump straight to Google's device account chooser for zero-friction login unless user asked to choose/switch or returned with an error
-  if (!session && googleConfigured && choose !== '1' && !initialError) {
-    redirect(`/api/auth/google?next=${encodeURIComponent(returnPath)}`);
-  }
 
   return (
     <OAuthAuthorizeClient
