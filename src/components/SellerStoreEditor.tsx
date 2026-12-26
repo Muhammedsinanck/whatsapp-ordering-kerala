@@ -10,7 +10,8 @@ import { emitTourContext } from '@/lib/guided-tour';
 import { formatPrice } from '@/lib/commerce';
 import { useLanguage } from '@/lib/i18n';
 import { DASHBOARD_COPY } from '@/lib/dashboard-copy';
-import { PAYMENT_SETTINGS_COPY } from '@/lib/v1-copy';
+import { CUSTOM_STOREFRONT_COPY, PAYMENT_SETTINGS_COPY } from '@/lib/v1-copy';
+import { pushCustomDesignRevision } from '@/lib/custom-storefront';
 import { COUNTRIES, getCurrencyForCountry, getCountryByCallingCode, splitPhoneNumber } from '@/lib/countries';
 import { uploadProductImage } from '@/lib/image-upload';
 import { storePublicUrl } from '@/lib/share-store';
@@ -47,6 +48,7 @@ import {
   Shield,
   Cpu,
   Sparkles,
+  RotateCcw,
   X,
   AlertTriangle
 } from 'lucide-react';
@@ -122,6 +124,7 @@ export default function SellerStoreEditor({
   const { lang, isRTL } = useLanguage();
   const d = DASHBOARD_COPY[lang] || DASHBOARD_COPY.en;
   const paymentCopy = PAYMENT_SETTINGS_COPY[lang] || PAYMENT_SETTINGS_COPY.en;
+  const customCopy = CUSTOM_STOREFRONT_COPY[lang] || CUSTOM_STOREFRONT_COPY.en;
 
   const [activeTab, setActiveTab] = useState<'products' | 'share' | 'settings' | 'template' | 'ai-usage'>(initialTab);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -236,7 +239,30 @@ export default function SellerStoreEditor({
   };
 
   const handleTemplateChange = (templateId: TemplateId) => {
-    const updated = { ...store, templateId };
+    const updated: Store = { ...store, templateId, storefrontMode: 'default' };
+    onChangeStore(updated);
+    void onSaveStore(updated);
+  };
+
+  const handleModeChange = (mode: 'default' | 'custom') => {
+    if (mode === 'custom' && !store.customDesign) return;
+    const updated: Store = { ...store, storefrontMode: mode };
+    onChangeStore(updated);
+    void onSaveStore(updated);
+  };
+
+  const handleRollbackCustomDesign = (revisionId: string) => {
+    const history = store.customDesignHistory || [];
+    const target = history.find((r) => r.id === revisionId);
+    if (!target) return;
+    const remaining = history.filter((r) => r.id !== revisionId);
+    const nextHistory = pushCustomDesignRevision(remaining, store.customDesign);
+    const updated: Store = {
+      ...store,
+      storefrontMode: 'custom',
+      customDesign: { ...target.design, updatedAt: new Date().toISOString() },
+      customDesignHistory: nextHistory
+    };
     onChangeStore(updated);
     void onSaveStore(updated);
   };
@@ -1259,6 +1285,115 @@ export default function SellerStoreEditor({
       {/* TAB 3: THEME TEMPLATE */}
       {activeTab === 'template' && (
         <div className="space-y-5">
+          {/* Storefront Design Mode: Custom AI Design vs KadaLink Default + Rollback */}
+          <div className="rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-emerald-50/40 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <span>{customCopy.designModeTitle}</span>
+                </h3>
+                <p className="text-xs text-slate-600">{customCopy.designModeSub}</p>
+              </div>
+              <span
+                className={`text-xs font-bold px-3 py-1 rounded-full w-fit border ${
+                  store.storefrontMode === 'custom' && store.customDesign
+                    ? 'text-amber-900 bg-amber-100 border-amber-300'
+                    : 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                }`}
+              >
+                {store.storefrontMode === 'custom' && store.customDesign
+                  ? customCopy.customDesignActive
+                  : customCopy.defaultDesignActive}
+              </span>
+            </div>
+
+            {store.customDesign ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-ai-target="btn-mode-custom"
+                    data-ai-action="Switch storefront to saved custom design"
+                    disabled={saving}
+                    onClick={() => handleModeChange('custom')}
+                    className={`flex-1 sm:flex-initial min-h-10 px-4 py-2 rounded-xl text-xs font-extrabold border-2 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                      store.storefrontMode === 'custom'
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{customCopy.useCustomBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-ai-target="btn-mode-default"
+                    data-ai-action="Switch storefront to KadaLink default template"
+                    disabled={saving}
+                    onClick={() => handleModeChange('default')}
+                    className={`flex-1 sm:flex-initial min-h-10 px-4 py-2 rounded-xl text-xs font-extrabold border-2 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                      store.storefrontMode !== 'custom'
+                        ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400'
+                    }`}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{customCopy.useDefaultBtn}</span>
+                  </button>
+                </div>
+
+                <div className="text-xs text-slate-600 bg-white/80 rounded-xl border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800">{store.customDesign.name}</span>
+                  <span className="text-[11px] text-slate-500">
+                    {store.customDesign.kind === 'code'
+                      ? 'Custom Website (HTML/CSS/JS)'
+                      : `${store.customDesign.sections.filter((s) => s.enabled !== false).length} sections`}
+                  </span>
+                </div>
+
+                {store.customDesignHistory && store.customDesignHistory.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-800">{customCopy.rollbackTitle}</h4>
+                      <p className="text-[11px] text-slate-500">{customCopy.rollbackSub}</p>
+                    </div>
+                    <div className="space-y-1.5">
+                      {store.customDesignHistory.map((rev) => (
+                        <div
+                          key={rev.id}
+                          className="flex items-center justify-between gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-800 truncate">{rev.name}</p>
+                            <p className="text-[10px] text-slate-500">
+                              {new Date(rev.savedAt).toLocaleString(lang === 'ml' ? 'ml-IN' : lang === 'hi' ? 'hi-IN' : lang === 'ar' ? 'ar' : 'en-IN')}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            data-ai-target={`btn-rollback-design-${rev.id}`}
+                            data-ai-action={`Restore previous custom storefront design ${rev.name}`}
+                            disabled={saving}
+                            onClick={() => handleRollbackCustomDesign(rev.id)}
+                            className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-800 text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{customCopy.rollbackBtn}</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-600 bg-white/80 rounded-xl border border-dashed border-slate-300 px-3.5 py-3">
+                {customCopy.noCustomYetHint}
+              </p>
+            )}
+          </div>
+
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-lg font-extrabold text-slate-900">{d.themesTitle}</h3>
@@ -1272,7 +1407,7 @@ export default function SellerStoreEditor({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(Object.keys(TEMPLATES) as TemplateId[]).map((tId) => {
               const tmpl = TEMPLATES[tId];
-              const isSelected = store.templateId === tId;
+              const isSelected = store.storefrontMode !== 'custom' && store.templateId === tId;
               const isPreviewTheme =
                 voicePreview?.active &&
                 voicePreview.stagedActions.some(

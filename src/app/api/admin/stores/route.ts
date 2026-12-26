@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllStores, deleteStore, getAllUsers, saveStore, withStoreWrite } from '@/lib/db';
+import { getAllStoreReports, summarizeStoreReports } from '@/lib/reports-db';
 import { SESSION_COOKIE, readSession } from '@/lib/session';
 import { isAdminEmail } from '@/lib/accounts';
 import { normalizePhone } from '@/lib/commerce';
@@ -7,9 +8,14 @@ import { TEMPLATES } from '@/lib/templates';
 import type { Product, Store, TemplateId } from '@/types';
 import type { SupportedLanguage } from '@/lib/i18n';
 
-function checkAdminAuth(request: NextRequest): boolean {
+function getAdminSession(request: NextRequest) {
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
-  return session?.role === 'admin' && isAdminEmail(session.email);
+  if (session?.role === 'admin' && isAdminEmail(session.email)) return session;
+  return null;
+}
+
+function checkAdminAuth(request: NextRequest): boolean {
+  return Boolean(getAdminSession(request));
 }
 
 const VALID_LOCALES = new Set<SupportedLanguage>(['en', 'ml', 'hi', 'ar']);
@@ -24,9 +30,12 @@ export async function GET(request: NextRequest) {
 
   const stores = (await getAllStores()).filter((store) => !store.closed);
   const users = await getAllUsers();
+  const reports = await getAllStoreReports();
+  const reportSummary = summarizeStoreReports(reports);
 
   const totalProducts = stores.reduce((sum, s) => sum + (s.products?.length || 0), 0);
   const uniqueOwners = new Set(stores.map((s) => s.ownerEmail.toLowerCase())).size;
+  const suspendedStores = stores.filter((s) => Boolean(s.suspended)).length;
 
   return NextResponse.json({
     stats: {
@@ -34,15 +43,22 @@ export async function GET(request: NextRequest) {
       totalProducts,
       totalSellers: uniqueOwners,
       totalUsers: users.length,
+      suspendedStores,
+      totalReports: reportSummary.totalReports,
+      reportedStores: reportSummary.reportedStores,
       hasBlobStorage: Boolean(!process.env.KADALINK_DATA_DIR && process.env.BLOB_READ_WRITE_TOKEN)
     },
     stores,
-    users: users.map(({ password: _password, onboardingDraft: _draft, ...safe }) => safe)
+    users: users.map(({ password: _password, onboardingDraft: _draft, ...safe }) => safe),
+    reports,
+    reportCountsByStoreId: reportSummary.countByStoreId,
+    reportsByStoreId: reportSummary.reportsByStoreId
   });
 }
 
 export async function PATCH(request: NextRequest) {
-  if (!checkAdminAuth(request)) {
+  const adminSession = getAdminSession(request);
+  if (!adminSession) {
     return NextResponse.json(
       { error: 'Admin access is restricted to approved accounts.' },
       { status: 403 }
@@ -52,14 +68,17 @@ export async function PATCH(request: NextRequest) {
   try {
     const body = (await request.json()) as {
       storeId?: string;
+      action?: 'suspend' | 'unsuspend';
+      reason?: string;
       updates?: Partial<Store>;
     };
 
     const storeId = body.storeId?.trim();
+    const action = body.action;
     const updates = body.updates;
 
-    if (!storeId || !updates) {
-      return NextResponse.json({ error: 'storeId and updates are required.' }, { status: 400 });
+    if (!storeId || (!action && !updates)) {
+      return NextResponse.json({ error: 'storeId and action or updates are required.' }, { status: 400 });
     }
 
     return await withStoreWrite(async () => {
@@ -68,6 +87,46 @@ export async function PATCH(request: NextRequest) {
 
       if (!target) {
         return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
+      }
+
+      if (action === 'suspend') {
+        const cleanReason =
+          typeof body.reason === 'string' && body.reason.trim()
+            ? body.reason.trim().slice(0, 300)
+            : 'Suspended by KadaLink Trust & Safety';
+        const saved = await saveStore({
+          ...target,
+          suspended: true,
+          suspendedAt: new Date().toISOString(),
+          suspendedReason: cleanReason,
+          suspendedBy: adminSession.email,
+          updatedAt: new Date().toISOString()
+        });
+        return NextResponse.json({
+          success: true,
+          message: `Suspended store "${saved.name}"`,
+          store: saved
+        });
+      }
+
+      if (action === 'unsuspend') {
+        const saved = await saveStore({
+          ...target,
+          suspended: false,
+          suspendedAt: undefined,
+          suspendedReason: undefined,
+          suspendedBy: undefined,
+          updatedAt: new Date().toISOString()
+        });
+        return NextResponse.json({
+          success: true,
+          message: `Restored store "${saved.name}"`,
+          store: saved
+        });
+      }
+
+      if (!updates) {
+        return NextResponse.json({ error: 'updates are required.' }, { status: 400 });
       }
 
       const nextName = typeof updates.name === 'string' ? updates.name.trim() : target.name;

@@ -26,6 +26,18 @@ import {
   saveMediaAsset
 } from '@/lib/media-db';
 import { TEMPLATES } from '@/lib/templates';
+import {
+  CUSTOM_FONT_PRESETS,
+  CUSTOM_ICON_NAMES,
+  CUSTOM_SECTION_TYPES,
+  CUSTOM_STOREFRONT_PRESETS,
+  KADALINK_BRIDGE_DOCS,
+  buildPresetDesign,
+  pushCustomDesignRevision,
+  sanitizeCustomStorefrontCode,
+  sanitizeCustomStorefrontDesign,
+  type CustomPresetId
+} from '@/lib/custom-storefront';
 import { sanitizeImageUrl } from '@/lib/vault';
 import type { SupportedLanguage } from '@/lib/i18n';
 import type { Order, OrderStatus, Product, Store, StoreDeliverySettings, TemplateId } from '@/types';
@@ -176,7 +188,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'update_store',
     title: 'Update Store',
-    description: 'Updates settings for an existing store (name, tagline, description, WhatsApp number, theme, locale, currency, UPI, or delivery settings).',
+    description: 'Updates settings for an existing live public storefront (name, tagline, description, WhatsApp number, theme, locale, currency, UPI, or delivery settings). Changes are immediately visible to visitors.',
     requiredScope: 'seller:write',
     inputSchema: {
       type: 'object',
@@ -211,7 +223,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
   {
     name: 'delete_store',
@@ -227,12 +239,12 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug', 'confirm'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
   {
     name: 'add_product',
     title: 'Add Product',
-    description: 'Adds a new product to a store owned by the seller.',
+    description: 'Adds a new product to a live public storefront owned by the seller. The product becomes visible to visitors immediately.',
     requiredScope: 'seller:write',
     inputSchema: {
       type: 'object',
@@ -249,12 +261,12 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug', 'name', 'price'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   },
   {
     name: 'update_product',
     title: 'Update Product',
-    description: 'Updates an existing product identified by productId or productName (case-insensitive).',
+    description: 'Updates an existing product on a live public storefront identified by productId or productName (case-insensitive). Changes are immediately visible to visitors.',
     requiredScope: 'seller:write',
     inputSchema: {
       type: 'object',
@@ -273,7 +285,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
   {
     name: 'delete_product',
@@ -291,7 +303,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug', 'confirm'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   },
   {
     name: 'list_orders',
@@ -347,7 +359,7 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       required: ['storeSlug'],
       additionalProperties: false
     },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
   },
   {
     name: 'create_photo_upload_link',
@@ -380,6 +392,145 @@ export const SELLER_MCP_TOOLS: McpToolDefinition[] = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: 'get_storefront_design',
+    title: 'Get Storefront Design & Customization Schema',
+    description: 'Returns a store’s current storefrontMode (default or custom), saved customDesign (structured or full HTML/CSS/JS code summary), revision history, full KADALINK_BRIDGE_DOCS for unconstrained custom HTML/CSS/JS websites via publish_custom_website, 4 D2C presets for quick customize_storefront calls, and product list (IDs/names/images).',
+    requiredScope: 'seller:read',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string', description: 'Unique store URL slug.' },
+        includeCode: { type: 'boolean', description: 'If true, include full saved customCode HTML/CSS/JS even if large.' }
+      },
+      required: ['storeSlug'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: 'customize_storefront',
+    title: 'Customize Entire Storefront Design',
+    description: 'Applies a full custom D2C storefront design (colors, typography, ordered sections, hero, promo/bundle banners, trust badges, lookbook gallery, brand story, how-to-order, FAQ, footer, and global/per-product image framing) to a store in one call while keeping KadaLink’s native cart and WhatsApp ordering backend intact. Saves the previous custom design into rollback history and activates custom mode unless activate: false. Sellers can always switch back to KadaLink default via set_storefront_mode or the dashboard UI.',
+    requiredScope: 'seller:write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string', description: 'Unique store URL slug.' },
+        preset: {
+          type: 'string',
+          enum: ['bold-d2c', 'organic-direct', 'luxury-editorial', 'minimal-artisan'],
+          description: 'Blueprint preset to start from (bold-d2c = Jumping Cliff urban D2C style, organic-direct = Mama Leeba warm organic/bundle style, luxury-editorial, minimal-artisan).'
+        },
+        designName: { type: 'string', description: 'Friendly name shown in the seller’s revision history (e.g. "Jumping Cliff Bold Drop").' },
+        theme: {
+          type: 'object',
+          description: 'Optional color, typography, shape, and global product image framing overrides (hex/rgb colors only).',
+          properties: {
+            bg: { type: 'string' },
+            surface: { type: 'string' },
+            surfaceAlt: { type: 'string' },
+            text: { type: 'string' },
+            mutedText: { type: 'string' },
+            primary: { type: 'string' },
+            primaryText: { type: 'string' },
+            accent: { type: 'string' },
+            accentText: { type: 'string' },
+            border: { type: 'string' },
+            headerBg: { type: 'string' },
+            headerText: { type: 'string' },
+            footerBg: { type: 'string' },
+            footerText: { type: 'string' },
+            fontPreset: { type: 'string', enum: [...CUSTOM_FONT_PRESETS] },
+            radius: { type: 'string', enum: ['none', 'sm', 'md', 'lg', 'xl', 'pill'] },
+            cardStyle: { type: 'string', enum: ['elevated', 'bordered', 'minimal', 'glass', 'editorial'] },
+            buttonStyle: { type: 'string', enum: ['solid', 'outline', 'pill', 'sharp'] },
+            density: { type: 'string', enum: ['compact', 'comfortable', 'airy'] },
+            imageStyle: {
+              type: 'object',
+              description: 'Global product image framing so photos fit the new design cleanly (e.g. fit="contain" + padding="sm" for pouches, fit="cover" + aspectRatio="4:5" for fashion/bags).',
+              properties: {
+                aspectRatio: { type: 'string', enum: ['1:1', '4:5', '3:4', '4:3', '16:9'] },
+                fit: { type: 'string', enum: ['cover', 'contain'] },
+                focalPoint: { type: 'string', enum: ['center', 'top', 'bottom', 'left', 'right'] },
+                imageBg: { type: 'string' },
+                padding: { type: 'string', enum: ['none', 'sm', 'md'] },
+                filter: { type: 'string', enum: ['none', 'warm', 'crisp', 'vivid', 'editorial'] },
+                hoverEffect: { type: 'string', enum: ['zoom', 'lift', 'none'] }
+              }
+            }
+          }
+        },
+        sections: {
+          type: 'array',
+          description: 'Optional ordered list of up to 14 sections. Each section requires { type } and supports announcement_bar, hero, promo_banner, trust_badges, category_showcase, product_grid, brand_story, feature_grid, gallery, how_to_order, testimonials, faq, cta_banner, custom_footer.',
+          items: { type: 'object' }
+        },
+        productImageStyles: {
+          type: 'object',
+          description: 'Optional per-product image framing & badge map keyed by product ID OR exact product name (case-insensitive): { fit, focalPoint, aspectRatio, imageBg, padding, badge, compareAtPrice }.'
+        },
+        logoUrl: { type: 'string', description: 'Optional safe https:// or /api/media/... logo URL.' },
+        bannerUrl: { type: 'string', description: 'Optional safe https:// or /api/media/... hero banner URL.' },
+        activate: { type: 'boolean', description: 'Defaults to true (switches live storefront to custom mode immediately).' }
+      },
+      required: ['storeSlug'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: 'set_storefront_mode',
+    title: 'Switch Custom/Default Storefront or Rollback',
+    description: 'Switches a store between its saved custom storefront design and the standard KadaLink default template (preserving the custom design unless resetCustomDesign: true and confirm: true), or rolls back to a previous saved custom revision.',
+    requiredScope: 'seller:write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string', description: 'Unique store URL slug.' },
+        mode: { type: 'string', enum: ['default', 'custom'], description: 'Target storefront display mode.' },
+        templateId: { type: 'string', enum: TEMPLATE_IDS, description: 'Optional KadaLink default template ID when switching to default mode.' },
+        rollbackToPrevious: { type: 'boolean', description: 'If true, restores the most recent saved revision from customDesignHistory and activates custom mode.' },
+        revisionId: { type: 'string', description: 'Optional specific revision ID from get_storefront_design to restore.' },
+        resetCustomDesign: { type: 'boolean', description: 'If true (with confirm: true), permanently removes the saved custom design and history and switches to default.' },
+        confirm: { type: 'boolean', description: 'Required to be true when resetCustomDesign is true.' }
+      },
+      required: ['storeSlug'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: 'publish_custom_website',
+    title: 'Publish Any Custom HTML/CSS/JS Website',
+    description: 'Publishes an unconstrained custom storefront built with arbitrary HTML, CSS, and vanilla JavaScript — allowing you to clone or create ANY website design/layout in the world (with zero fixed section restrictions) while running securely inside a zero-trust sandboxed iframe (no allow-same-origin) wired directly to KadaLink’s real cart and WhatsApp checkout via window.KADALINK_STORE, window.KadaLink, and data-kadalink-* attributes. Saves the previous custom design to rollback history and activates custom mode unless activate: false. Sellers can always switch back to KadaLink default via set_storefront_mode or the UI.',
+    requiredScope: 'seller:write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        storeSlug: { type: 'string', description: 'Unique store URL slug.' },
+        designName: { type: 'string', description: 'Friendly name shown in the seller’s revision history (e.g. "Jumping Cliff Full Clone").' },
+        html: {
+          type: 'string',
+          description: 'Full HTML5 document or body markup (max 140 KB). Wire add-to-cart buttons with data-kadalink-add="<productId or exact name>", cart openers with data-kadalink-open-cart, WhatsApp buttons with data-kadalink-whatsapp, and live counters with data-kadalink-cart-count / data-kadalink-cart-subtotal.'
+        },
+        css: {
+          type: 'string',
+          description: 'Optional stylesheet injected cleanly into <head> (max 60 KB). Use responsive mobile-first CSS (360px+) and object-fit: cover/contain to frame photos perfectly.'
+        },
+        js: {
+          type: 'string',
+          description: 'Optional vanilla JavaScript injected at end of <body> (max 60 KB). Read live products from window.KADALINK_STORE.products and interact with KadaLink cart/checkout via window.KadaLink.addToCart / updateQuantity / openCart / openWhatsApp / onCartChange.'
+        },
+        logoUrl: { type: 'string', description: 'Optional safe https:// or /api/media/... logo URL.' },
+        bannerUrl: { type: 'string', description: 'Optional safe https:// or /api/media/... hero banner URL.' },
+        activate: { type: 'boolean', description: 'Defaults to true (switches live storefront to custom mode immediately).' }
+      },
+      required: ['storeSlug', 'html'],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
   }
 ];
 
@@ -416,6 +567,9 @@ function formatStoreSummary(store: Store, origin: string) {
     tagline: store.tagline,
     whatsappNumber: store.whatsappNumber,
     templateId: store.templateId,
+    storefrontMode: store.storefrontMode || 'default',
+    hasCustomDesign: Boolean(store.customDesign),
+    customDesignName: store.customDesign?.name || null,
     locale: store.locale || 'en',
     country: store.country || 'IN',
     currency: store.currency || 'INR',
@@ -669,6 +823,9 @@ async function executeTool(
         if (!store || store.closed || !canManageStore(store, auth)) {
           return toolError(`Store "${slug}" was not found in your account.`);
         }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+        }
 
         const nextName =
           typeof args.name === 'string' && args.name.trim()
@@ -751,6 +908,9 @@ async function executeTool(
         if (!store || store.closed || !canManageStore(store, auth)) {
           return toolError(`Store "${slug}" was not found in your account.`);
         }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+        }
         if (store.products.length >= 200) {
           return toolError('Store has reached the maximum of 200 products.');
         }
@@ -791,6 +951,9 @@ async function executeTool(
         const store = await getStoreBySlug(slug);
         if (!store || store.closed || !canManageStore(store, auth)) {
           return toolError(`Store "${slug}" was not found in your account.`);
+        }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
         }
 
         const idx = findProductIndex(store.products, productId, productName);
@@ -846,6 +1009,9 @@ async function executeTool(
         const store = await getStoreBySlug(slug);
         if (!store || store.closed || !canManageStore(store, auth)) {
           return toolError(`Store "${slug}" was not found in your account.`);
+        }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
         }
 
         const matches = store.products.map((p, i) => ({ p, i })).filter(({ p }) =>
@@ -988,6 +1154,9 @@ async function executeTool(
         if (!store || store.closed || !canManageStore(store, auth)) {
           return toolError(`Store "${slug}" was not found in your account.`);
         }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+        }
 
         let targetProductIdx = -1;
         if (target === 'product') {
@@ -1062,6 +1231,9 @@ async function executeTool(
       if (!store || store.closed || !canManageStore(store, auth)) {
         return toolError(`Store "${slug}" was not found in your account.`);
       }
+      if (store.suspended && auth.role !== 'admin') {
+        return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+      }
 
       const matchedIds: string[] = [];
       const rawIds = Array.isArray(args.productIds) ? args.productIds : [];
@@ -1132,6 +1304,313 @@ async function executeTool(
       });
     }
 
+    case 'get_storefront_design': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      if (!slug) return toolError('storeSlug is required.');
+      const store = await getStoreBySlug(slug);
+      if (!store || store.closed || !canManageStore(store, auth)) {
+        return toolError(`Store "${slug}" was not found in your account.`);
+      }
+      const includeCode = args.includeCode === true;
+      const savedDesign = store.customDesign || null;
+      const isCode = savedDesign?.kind === 'code' && Boolean(savedDesign.customCode);
+      const htmlBytes = isCode ? savedDesign!.customCode!.html.length : 0;
+      const cssBytes = isCode ? (savedDesign!.customCode!.css || '').length : 0;
+      const jsBytes = isCode ? (savedDesign!.customCode!.js || '').length : 0;
+      const exposedDesign = isCode
+        ? {
+            version: savedDesign!.version,
+            kind: 'code',
+            name: savedDesign!.name,
+            updatedAt: savedDesign!.updatedAt,
+            htmlBytes,
+            cssBytes,
+            jsBytes,
+            ...(includeCode || htmlBytes <= 40_000 ? { customCode: savedDesign!.customCode } : { codeOmitted: 'Pass includeCode: true to fetch full HTML/CSS/JS.' })
+          }
+        : savedDesign;
+
+      return toolSuccess({
+        storeSlug: store.slug,
+        storeName: store.name,
+        liveUrl: `${origin}/store/${store.slug}`,
+        storefrontMode: store.storefrontMode === 'custom' && store.customDesign ? 'custom' : 'default',
+        templateId: store.templateId,
+        customDesign: exposedDesign,
+        bridgeGuide: KADALINK_BRIDGE_DOCS,
+        revisions: (store.customDesignHistory || []).map((r) => ({
+          id: r.id,
+          name: r.name,
+          kind: r.design?.kind || 'structured',
+          savedAt: r.savedAt
+        })),
+        presets: Object.values(CUSTOM_STOREFRONT_PRESETS),
+        supportedSectionTypes: [...CUSTOM_SECTION_TYPES],
+        fontPresets: [...CUSTOM_FONT_PRESETS],
+        iconNames: [...CUSTOM_ICON_NAMES],
+        imageStyleOptions: {
+          aspectRatio: ['1:1', '4:5', '3:4', '4:3', '16:9'],
+          fit: ['cover', 'contain'],
+          focalPoint: ['center', 'top', 'bottom', 'left', 'right'],
+          padding: ['none', 'sm', 'md'],
+          filter: ['none', 'warm', 'crisp', 'vivid', 'editorial'],
+          hoverEffect: ['zoom', 'lift', 'none']
+        },
+        products: store.products.map((p) => ({
+          id: p.id,
+          name: p.name,
+          price: p.price,
+          category: p.category || '',
+          imageUrl: p.imageUrl || ''
+        }))
+      });
+    }
+
+    case 'publish_custom_website': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      if (!slug) return toolError('storeSlug is required.');
+      const checked = sanitizeCustomStorefrontCode({
+        html: args.html,
+        css: args.css,
+        js: args.js
+      });
+      if (!checked.code) {
+        return toolError(checked.error);
+      }
+
+      return await withStoreWrite(async () => {
+        const store = await getStoreBySlug(slug);
+        if (!store || store.closed || !canManageStore(store, auth)) {
+          return toolError(`Store "${slug}" was not found in your account.`);
+        }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+        }
+
+        const nextLogoUrl = args.logoUrl !== undefined ? sanitizeImageUrl(args.logoUrl, store.logoUrl || '') : store.logoUrl;
+        const nextBannerUrl = args.bannerUrl !== undefined ? sanitizeImageUrl(args.bannerUrl, store.bannerUrl || '') : store.bannerUrl;
+        const storeForSanitize = { ...store, logoUrl: nextLogoUrl, bannerUrl: nextBannerUrl };
+
+        const nextDesign = sanitizeCustomStorefrontDesign(
+          {
+            kind: 'code',
+            name:
+              typeof args.designName === 'string' && args.designName.trim()
+                ? args.designName.trim()
+                : `${store.name} — Custom Website`,
+            customCode: checked.code
+          },
+          storeForSanitize,
+          store.customDesign?.preset || 'bold-d2c'
+        );
+
+        const nextHistory = store.customDesign
+          ? pushCustomDesignRevision(store.customDesignHistory, store.customDesign)
+          : (store.customDesignHistory || []);
+        const nextMode = args.activate === false ? (store.storefrontMode || 'default') : 'custom';
+
+        const saved = await saveStore({
+          ...storeForSanitize,
+          storefrontMode: nextMode,
+          customDesign: nextDesign,
+          customDesignHistory: nextHistory
+        });
+
+        return toolSuccess({
+          storeSlug: saved.slug,
+          storefrontUrl: `${origin}/store/${saved.slug}`,
+          dashboardThemesUrl: `${origin}/dashboard?store=${encodeURIComponent(saved.slug)}`,
+          storefrontMode: saved.storefrontMode,
+          kind: 'code',
+          designName: nextDesign.name,
+          htmlBytes: checked.code.html.length,
+          cssBytes: (checked.code.css || '').length,
+          jsBytes: (checked.code.js || '').length,
+          revisionCount: nextHistory.length
+        });
+      });
+    }
+
+    case 'customize_storefront': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      if (!slug) return toolError('storeSlug is required.');
+
+      return await withStoreWrite(async () => {
+        const store = await getStoreBySlug(slug);
+        if (!store || store.closed || !canManageStore(store, auth)) {
+          return toolError(`Store "${slug}" was not found in your account.`);
+        }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+        }
+
+        const presetArg =
+          typeof args.preset === 'string' && args.preset in CUSTOM_STOREFRONT_PRESETS
+            ? (args.preset as CustomPresetId)
+            : undefined;
+        const basePreset: CustomPresetId = presetArg || store.customDesign?.preset || 'bold-d2c';
+        const baseDesign = presetArg
+          ? buildPresetDesign(presetArg, store)
+          : store.customDesign || buildPresetDesign(basePreset, store);
+
+        const themePatch = args.theme && typeof args.theme === 'object' ? (args.theme as Record<string, unknown>) : {};
+        const mergedTheme = {
+          ...baseDesign.theme,
+          ...themePatch,
+          imageStyle: {
+            ...baseDesign.theme.imageStyle,
+            ...(themePatch.imageStyle && typeof themePatch.imageStyle === 'object'
+              ? (themePatch.imageStyle as Record<string, unknown>)
+              : {})
+          }
+        };
+
+        const mergedProductImageStyles = {
+          ...(baseDesign.productImageStyles || {}),
+          ...(args.productImageStyles && typeof args.productImageStyles === 'object'
+            ? (args.productImageStyles as Record<string, unknown>)
+            : {})
+        };
+
+        const nextLogoUrl = args.logoUrl !== undefined ? sanitizeImageUrl(args.logoUrl, store.logoUrl || '') : store.logoUrl;
+        const nextBannerUrl = args.bannerUrl !== undefined ? sanitizeImageUrl(args.bannerUrl, store.bannerUrl || '') : store.bannerUrl;
+        const storeForSanitize = { ...store, logoUrl: nextLogoUrl, bannerUrl: nextBannerUrl };
+
+        const rawCandidate = {
+          preset: basePreset,
+          name:
+            typeof args.designName === 'string' && args.designName.trim()
+              ? args.designName.trim()
+              : presetArg
+              ? baseDesign.name
+              : baseDesign.name,
+          theme: mergedTheme,
+          sections: Array.isArray(args.sections) ? args.sections : baseDesign.sections,
+          productImageStyles: mergedProductImageStyles
+        };
+
+        const nextDesign = sanitizeCustomStorefrontDesign(rawCandidate, storeForSanitize, basePreset);
+        const nextHistory = store.customDesign
+          ? pushCustomDesignRevision(store.customDesignHistory, store.customDesign)
+          : (store.customDesignHistory || []);
+        const nextMode = args.activate === false ? (store.storefrontMode || 'default') : 'custom';
+
+        const saved = await saveStore({
+          ...storeForSanitize,
+          storefrontMode: nextMode,
+          customDesign: nextDesign,
+          customDesignHistory: nextHistory
+        });
+
+        return toolSuccess({
+          storeSlug: saved.slug,
+          storefrontUrl: `${origin}/store/${saved.slug}`,
+          dashboardThemesUrl: `${origin}/dashboard?store=${encodeURIComponent(saved.slug)}`,
+          storefrontMode: saved.storefrontMode,
+          designName: nextDesign.name,
+          preset: nextDesign.preset,
+          sectionCount: nextDesign.sections.filter((s) => s.enabled !== false).length,
+          revisionCount: nextHistory.length,
+          customDesign: nextDesign
+        });
+      });
+    }
+
+    case 'set_storefront_mode': {
+      const slug = typeof args.storeSlug === 'string' ? args.storeSlug.trim() : '';
+      if (!slug) return toolError('storeSlug is required.');
+
+      return await withStoreWrite(async () => {
+        const store = await getStoreBySlug(slug);
+        if (!store || store.closed || !canManageStore(store, auth)) {
+          return toolError(`Store "${slug}" was not found in your account.`);
+        }
+        if (store.suspended && auth.role !== 'admin') {
+          return toolError('This store is currently suspended by KadaLink Trust & Safety.');
+        }
+
+        if (args.resetCustomDesign === true) {
+          if (args.confirm !== true) {
+            return toolError('Permanently clearing customDesign requires confirm: true.');
+          }
+          const nextTemplateId =
+            typeof args.templateId === 'string' && args.templateId in TEMPLATES
+              ? (args.templateId as TemplateId)
+              : store.templateId;
+          const saved = await saveStore({
+            ...store,
+            templateId: nextTemplateId,
+            storefrontMode: 'default',
+            customDesign: undefined,
+            customDesignHistory: undefined
+          });
+          return toolSuccess({
+            storeSlug: saved.slug,
+            storefrontUrl: `${origin}/store/${saved.slug}`,
+            storefrontMode: 'default',
+            templateId: saved.templateId,
+            customDesignCleared: true
+          });
+        }
+
+        const requestedRevisionId = typeof args.revisionId === 'string' ? args.revisionId.trim() : '';
+        if (args.rollbackToPrevious === true || requestedRevisionId) {
+          const history = store.customDesignHistory || [];
+          if (history.length === 0) {
+            return toolError('No previous custom design revision is available to roll back to.');
+          }
+          const target = requestedRevisionId
+            ? history.find((r) => r.id === requestedRevisionId)
+            : history[0];
+          if (!target) {
+            return toolError(`Revision "${requestedRevisionId}" was not found.`);
+          }
+          const remaining = history.filter((r) => r.id !== target.id);
+          const nextHistory = pushCustomDesignRevision(remaining, store.customDesign);
+          const restoredDesign = { ...target.design, updatedAt: new Date().toISOString() };
+          const saved = await saveStore({
+            ...store,
+            storefrontMode: 'custom',
+            customDesign: restoredDesign,
+            customDesignHistory: nextHistory
+          });
+          return toolSuccess({
+            storeSlug: saved.slug,
+            storefrontUrl: `${origin}/store/${saved.slug}`,
+            storefrontMode: 'custom',
+            restoredRevisionId: target.id,
+            designName: restoredDesign.name,
+            revisionCount: nextHistory.length
+          });
+        }
+
+        const mode = args.mode === 'custom' ? 'custom' : args.mode === 'default' ? 'default' : undefined;
+        if (!mode) {
+          return toolError('Provide mode ("default" or "custom"), rollbackToPrevious: true, revisionId, or resetCustomDesign: true.');
+        }
+        if (mode === 'custom' && !store.customDesign) {
+          return toolError('No saved custom design exists yet for this store. Call customize_storefront first.');
+        }
+        const nextTemplateId =
+          typeof args.templateId === 'string' && args.templateId in TEMPLATES
+            ? (args.templateId as TemplateId)
+            : store.templateId;
+        const saved = await saveStore({
+          ...store,
+          templateId: nextTemplateId,
+          storefrontMode: mode
+        });
+        return toolSuccess({
+          storeSlug: saved.slug,
+          storefrontUrl: `${origin}/store/${saved.slug}`,
+          storefrontMode: saved.storefrontMode,
+          templateId: saved.templateId,
+          hasCustomDesign: Boolean(saved.customDesign),
+          customDesignName: saved.customDesign?.name || null
+        });
+      });
+    }
+
     default:
       return toolError(`Unknown tool: ${toolName}`);
   }
@@ -1194,7 +1673,7 @@ export async function handleMcpJsonRpc(
             },
             serverInfo: MCP_SERVER_INFO,
             instructions:
-              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, delivery settings, share links, and incoming orders. For seller-approved product photos, attach supplied images using upload_product_image, or offer create_photo_upload_link. Only act on the connected seller’s stores. Explain the effects of writes and obtain explicit approval before publishing a new store, changing payment details, or removing products or stores. Do not initiate subscription purchases or send WhatsApp messages.'
+              'KadaLink Seller MCP allows authenticated sellers to manage their WhatsApp storefronts, products, images, full unconstrained storefront websites, delivery settings, share links, and incoming orders. To clone ANY website or create a totally custom unconstrained layout/design (HTML/CSS/JS running safely inside a sandboxed iframe wired directly to KadaLink’s live cart & WhatsApp checkout), call get_storefront_design first to inspect live products and bridgeGuide, then call publish_custom_website. Render products dynamically from window.KADALINK_STORE.products and wire buttons using data-kadalink-add / data-kadalink-open-cart / data-kadalink-whatsapp or window.KadaLink.* so future price/stock edits update automatically. For quick curated presets without writing HTML, use customize_storefront. Sellers can switch between custom and default layouts or roll back revisions anytime with set_storefront_mode. For seller-approved product photos, attach supplied images using upload_product_image, or offer create_photo_upload_link. Only act on the connected seller’s stores. Explain the effects of writes and obtain explicit approval before publishing a new store, changing payment details, or removing products or stores. Do not initiate subscription purchases or send WhatsApp messages.'
           }
         }
       };

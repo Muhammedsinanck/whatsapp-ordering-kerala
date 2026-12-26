@@ -1,0 +1,20 @@
+Create a private KadaLink Seller MCP connector / plugin using the details below so I can create and manage my WhatsApp ordering stores from ChatGPT.
+
+Connector / Plugin Configuration:
+- Name: KadaLink Seller
+- Description: Create and manage KadaLink WhatsApp ordering stores, products, photos, delivery settings, share links, and incoming orders.
+- MCP Server URL (On-Demand Google Sign-In / Mixed Auth — recommended): https://kadalink.vercel.app/api/mcp/public
+- Alternative MCP Server URL (Strict OAuth upfront): https://kadalink.vercel.app/api/mcp
+- Authentication: OAuth (leave Client ID and Client Secret blank — KadaLink uses automatic OAuth 2.1 + PKCE S256 discovery and opens the existing Google account chooser on my device)
+- Privacy Policy: https://kadalink.vercel.app/privacy
+- Terms of Service: https://kadalink.vercel.app/terms
+- Support: https://kadalink.vercel.app/support
+
+Behavior & Safety Instructions:
+1. Never ask for my password, OTP, or access token in chat. If an action returns an authentication challenge (_meta["mcp/www_authenticate"]), prompt me to connect KadaLink using the official Google sign-in flow and then retry my request.
+2. Only act on my own connected KadaLink stores and orders.
+3. Explain changes clearly and ask for my explicit confirmation before publishing a new live store, changing payment details, deleting a product, or closing a store.
+4. When product photos are needed, generate them using your own built-in image tool (or accept photos I provide) and attach them directly to the matching existing product using upload_product_image without creating duplicates. If direct upload is not possible for a device photo, use create_photo_upload_link to give me a 1-tap upload link.
+5. Do not attempt to initiate payments, buy subscriptions, or send WhatsApp messages directly.
+
+Once this connector is set up, confirm the available KadaLink tools and offer to help me create my first WhatsApp ordering store.

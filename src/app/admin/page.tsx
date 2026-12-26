@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getStoredUser, clearStoredUser, isPlatformAdmin } from '@/lib/auth';
-import { GoogleUser, Store } from '@/types';
+import { GoogleUser, Store, StoreReport, StoreReportReason } from '@/types';
 import SellerStoreEditor from '@/components/SellerStoreEditor';
 import AiTokenUsagePanel from '@/components/AiTokenUsagePanel';
 import AdminUsersPanel from '@/components/AdminUsersPanel';
@@ -24,7 +24,10 @@ import {
   ArrowLeft,
   Eye,
   X,
-  Edit3
+  Edit3,
+  Ban,
+  Flag,
+  RotateCcw
 } from 'lucide-react';
 
 interface AdminStats {
@@ -32,8 +35,26 @@ interface AdminStats {
   totalProducts: number;
   totalSellers: number;
   totalUsers: number;
+  suspendedStores?: number;
+  totalReports?: number;
+  reportedStores?: number;
   hasBlobStorage: boolean;
 }
+
+const SUSPEND_REASON_PRESETS = [
+  'Brand impersonation / Fake clone',
+  'Scam or payment fraud',
+  'Counterfeit items',
+  'Policy violation'
+];
+
+const REPORT_REASON_LABELS: Record<StoreReportReason, string> = {
+  impersonation: 'Fake clone / impersonation',
+  scam_fraud: 'Scam or payment fraud',
+  counterfeit: 'Counterfeit / prohibited items',
+  inappropriate: 'Inappropriate content',
+  other: 'Other issue'
+};
 
 const PRESET_PRODUCT_IMAGES = [
   { name: 'Pickle', url: 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=600&auto=format&fit=crop&q=80' },
@@ -56,14 +77,25 @@ export default function AdminPage() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [stores, setStores] = useState<Store[]>([]);
   const [users, setUsers] = useState<Array<{ id: string; email: string; name: string }>>([]);
+  const [reportCountsByStoreId, setReportCountsByStoreId] = useState<Record<string, number>>({});
+  const [reportsByStoreId, setReportsByStoreId] = useState<Record<string, StoreReport[]>>({});
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'reported' | 'suspended'>('all');
 
   // Edit Store (Seller-style workspace inside Admin)
   const [editingStore, setEditingStore] = useState<Store | null>(null);
   const [isSavingStore, setIsSavingStore] = useState(false);
   const [editSaveSuccess, setEditSaveSuccess] = useState(false);
   const [editError, setEditError] = useState('');
+
+  // Suspend / Unsuspend Store Modal
+  const [suspendingStore, setSuspendingStore] = useState<Store | null>(null);
+  const [suspendReason, setSuspendReason] = useState(SUSPEND_REASON_PRESETS[0]);
+  const [isSuspending, setIsSuspending] = useState(false);
+
+  // Store Reports Inspector Modal
+  const [viewingReportsStore, setViewingReportsStore] = useState<Store | null>(null);
 
   // Delete Store Modal
   const [deletingStore, setDeletingStore] = useState<Store | null>(null);
@@ -107,6 +139,8 @@ export default function AdminPage() {
       setStats(data.stats);
       setStores(data.stores);
       setUsers(data.users || []);
+      setReportCountsByStoreId(data.reportCountsByStoreId || {});
+      setReportsByStoreId(data.reportsByStoreId || {});
       setIsAuthorized(true);
     } catch (err: any) {
       console.error(err);
@@ -209,6 +243,71 @@ export default function AdminPage() {
     clearStoredUser();
     setIsAuthorized(false);
     router.push('/');
+  };
+
+  const handleConfirmSuspend = async () => {
+    if (!suspendingStore) return;
+    setIsSuspending(true);
+    try {
+      const res = await fetch('/api/admin/stores', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeId: suspendingStore.id,
+          action: 'suspend',
+          reason: suspendReason.trim() || SUSPEND_REASON_PRESETS[0]
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to suspend store');
+        return;
+      }
+      setActionSuccessMessage(`Suspended store: ${suspendingStore.name}`);
+      setTimeout(() => setActionSuccessMessage(''), 4000);
+      setSuspendingStore(null);
+      if (viewingReportsStore?.id === data.store.id) {
+        setViewingReportsStore(data.store);
+      }
+      await fetchAdminData();
+    } catch (err) {
+      console.error(err);
+      alert('Network error suspending store');
+    } finally {
+      setIsSuspending(false);
+    }
+  };
+
+  const handleUnsuspendStore = async (store: Store) => {
+    setIsSuspending(true);
+    try {
+      const res = await fetch('/api/admin/stores', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storeId: store.id,
+          action: 'unsuspend'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || 'Failed to restore store');
+        return;
+      }
+      setActionSuccessMessage(`Restored store: ${store.name}`);
+      setTimeout(() => setActionSuccessMessage(''), 4000);
+      if (viewingReportsStore?.id === data.store.id) {
+        setViewingReportsStore(data.store);
+      }
+      await fetchAdminData();
+    } catch (err) {
+      console.error(err);
+      alert('Network error restoring store');
+    } finally {
+      setIsSuspending(false);
+    }
   };
 
   // Delete store handler
@@ -333,7 +432,12 @@ export default function AdminPage() {
     }
   };
 
+  const reportedStoresCount = stores.filter((s) => (reportCountsByStoreId[s.id] || 0) > 0).length;
+  const suspendedStoresCount = stores.filter((s) => Boolean(s.suspended)).length;
+
   const filteredStores = stores.filter((s) => {
+    if (statusFilter === 'reported' && (reportCountsByStoreId[s.id] || 0) === 0) return false;
+    if (statusFilter === 'suspended' && !s.suspended) return false;
     const q = searchQuery.toLowerCase();
     return (
       s.name.toLowerCase().includes(q) ||
@@ -587,7 +691,7 @@ export default function AdminPage() {
         )}
 
         {/* Platform Overview Metrics */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
           <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl space-y-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Stores</span>
             <div className="text-3xl font-black text-white">{stats?.totalStores || 0}</div>
@@ -606,7 +710,30 @@ export default function AdminPage() {
             <div className="text-[11px] text-slate-400 font-medium">Active merchant accounts</div>
           </div>
 
-          <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl space-y-1">
+          <button
+            type="button"
+            data-ai-target="btn-admin-kpi-reports"
+            data-ai-action="Filter stores table to reported webpages"
+            onClick={() => setStatusFilter(statusFilter === 'reported' ? 'all' : 'reported')}
+            className={`text-left p-5 bg-slate-900 border rounded-2xl space-y-1 transition-colors cursor-pointer ${
+              (stats?.totalReports || 0) > 0
+                ? 'border-rose-500/40 hover:border-rose-400'
+                : 'border-slate-800 hover:border-slate-700'
+            }`}
+          >
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+              <Flag className="w-3.5 h-3.5 text-rose-400" />
+              <span>Store Reports</span>
+            </span>
+            <div className={`text-3xl font-black ${(stats?.totalReports || 0) > 0 ? 'text-rose-400' : 'text-white'}`}>
+              {stats?.totalReports || 0}
+            </div>
+            <div className="text-[11px] text-slate-400 font-medium">
+              {stats?.reportedStores || 0} reported · {suspendedStoresCount} suspended
+            </div>
+          </button>
+
+          <div className="p-5 bg-slate-900 border border-slate-800 rounded-2xl space-y-1 col-span-2 lg:col-span-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Cloud Storage</span>
             <div className="flex items-center gap-2 pt-1">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -632,10 +759,53 @@ export default function AdminPage() {
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
-              <h2 className="text-xl font-black text-white tracking-tight">Active Customer Stores</h2>
+              <h2 className="text-xl font-black text-white tracking-tight">Customer Stores & Safety</h2>
               <p className="text-xs text-slate-400">
-                Manage, inspect, delete, or inject products into any seller's store.
+                Manage stores, review webpage reports, suspend scam clones, or delete permanently.
               </p>
+              <div className="flex flex-wrap items-center gap-2 pt-3">
+                <button
+                  type="button"
+                  data-ai-target="btn-admin-filter-all"
+                  data-ai-action="Show all stores in Admin table"
+                  onClick={() => setStatusFilter('all')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                    statusFilter === 'all'
+                      ? 'bg-white text-slate-950 border-white'
+                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800'
+                  }`}
+                >
+                  All ({stores.length})
+                </button>
+                <button
+                  type="button"
+                  data-ai-target="btn-admin-filter-reported"
+                  data-ai-action="Filter Admin table to stores with user reports"
+                  onClick={() => setStatusFilter('reported')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    statusFilter === 'reported'
+                      ? 'bg-rose-500 text-white border-rose-500'
+                      : 'bg-slate-900 text-rose-300 border-slate-800 hover:bg-slate-800'
+                  }`}
+                >
+                  <Flag className="w-3 h-3" />
+                  <span>Reported ({reportedStoresCount})</span>
+                </button>
+                <button
+                  type="button"
+                  data-ai-target="btn-admin-filter-suspended"
+                  data-ai-action="Filter Admin table to suspended stores"
+                  onClick={() => setStatusFilter('suspended')}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                    statusFilter === 'suspended'
+                      ? 'bg-amber-500 text-slate-950 border-amber-500'
+                      : 'bg-slate-900 text-amber-300 border-slate-800 hover:bg-slate-800'
+                  }`}
+                >
+                  <Ban className="w-3 h-3" />
+                  <span>Suspended ({suspendedStoresCount})</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-3 w-full sm:w-auto">
@@ -672,6 +842,7 @@ export default function AdminPage() {
                     <th className="py-3.5 px-4">Store & Link</th>
                     <th className="py-3.5 px-4">Owner</th>
                     <th className="py-3.5 px-4">WhatsApp</th>
+                    <th className="py-3.5 px-4">Status & Reports</th>
                     <th className="py-3.5 px-4">Products</th>
                     <th className="py-3.5 px-4">Theme</th>
                     <th className="py-3.5 px-4 text-right">Actions</th>
@@ -680,13 +851,15 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-slate-800">
                   {filteredStores.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500">
+                      <td colSpan={7} className="py-8 text-center text-slate-500">
                         No stores found matching your query.
                       </td>
                     </tr>
                   ) : (
-                    filteredStores.map((store) => (
-                      <tr key={store.id} className="hover:bg-slate-850/50 transition-colors">
+                    filteredStores.map((store) => {
+                      const reportCount = reportCountsByStoreId[store.id] || 0;
+                      return (
+                      <tr key={store.id} className={`hover:bg-slate-850/50 transition-colors ${store.suspended ? 'bg-rose-950/15' : ''}`}>
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
                             {store.logoUrl ? (
@@ -726,6 +899,43 @@ export default function AdminPage() {
 
                         <td className="py-3.5 px-4 font-mono text-slate-400">
                           +{store.whatsappNumber}
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-col items-start gap-1.5">
+                            {store.suspended ? (
+                              <span
+                                title={store.suspendedReason || 'Suspended by admin'}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                              >
+                                <Ban className="w-3 h-3" />
+                                <span>Suspended</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                                <span>Active</span>
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              data-ai-target={`btn-admin-view-reports-${store.slug}`}
+                              data-ai-action={`Inspect webpage reports for ${store.name}`}
+                              onClick={() => setViewingReportsStore(store)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer whitespace-nowrap ${
+                                reportCount > 0
+                                  ? 'bg-rose-500/20 text-rose-200 border-rose-500/40 hover:bg-rose-500/30'
+                                  : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:text-slate-200'
+                              }`}
+                            >
+                              <Flag className="w-3 h-3" />
+                              <span>{reportCount} {reportCount === 1 ? 'report' : 'reports'}</span>
+                            </button>
+                            {store.suspended && store.suspendedReason && (
+                              <span className="text-[10px] text-rose-300/80 max-w-[170px] truncate" title={store.suspendedReason}>
+                                {store.suspendedReason}
+                              </span>
+                            )}
+                          </div>
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -780,6 +990,36 @@ export default function AdminPage() {
                               <Eye className="w-3.5 h-3.5" />
                             </Link>
 
+                            {store.suspended ? (
+                              <button
+                                type="button"
+                                data-ai-target={`btn-admin-unsuspend-store-${store.slug}`}
+                                data-ai-action={`Restore suspended store ${store.name}`}
+                                disabled={isSuspending}
+                                onClick={() => void handleUnsuspendStore(store)}
+                                className="px-2.5 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 rounded-lg font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap disabled:opacity-60"
+                                title="Restore Store"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Restore</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                data-ai-target={`btn-admin-suspend-store-${store.slug}`}
+                                data-ai-action={`Open modal to suspend store ${store.name}`}
+                                onClick={() => {
+                                  setSuspendReason(SUSPEND_REASON_PRESETS[0]);
+                                  setSuspendingStore(store);
+                                }}
+                                className="px-2.5 py-1.5 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 border border-orange-500/30 rounded-lg font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                                title="Suspend Store"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Suspend</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               data-ai-target={`btn-admin-delete-store-${store.slug}`}
@@ -794,7 +1034,8 @@ export default function AdminPage() {
                           </div>
                         </td>
                       </tr>
-                    ))
+                    );
+                    })
                   )}
                 </tbody>
               </table>
@@ -814,6 +1055,176 @@ export default function AdminPage() {
           }}
         />
       </main>
+
+      {/* SUSPEND STORE MODAL */}
+      {suspendingStore && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
+          <div className="max-w-md w-full bg-slate-900 border border-orange-500/30 rounded-3xl p-6 shadow-2xl space-y-5">
+            <div className="flex items-center gap-3 text-orange-300">
+              <div className="w-10 h-10 rounded-2xl bg-orange-500/10 flex items-center justify-center flex-shrink-0">
+                <Ban className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">Suspend Customer Store?</h3>
+                <p className="text-xs text-slate-400">Hides storefront immediately and blocks seller edits &amp; orders. You can restore it anytime.</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-slate-950 rounded-2xl border border-slate-800 text-xs space-y-1">
+              <div><strong>Store:</strong> {suspendingStore.name}</div>
+              <div><strong>Link:</strong> <span className="text-emerald-400 font-mono">/store/{suspendingStore.slug}</span></div>
+              <div><strong>Owner:</strong> {suspendingStore.ownerEmail}</div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Suspension Reason</span>
+              <div className="flex flex-wrap gap-1.5">
+                {SUSPEND_REASON_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    data-ai-target={`btn-admin-suspend-preset-${preset.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                    data-ai-action={`Set suspension reason to: ${preset}`}
+                    onClick={() => setSuspendReason(preset)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      suspendReason === preset
+                        ? 'bg-orange-500 text-slate-950 border-orange-500'
+                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-750'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={suspendReason}
+                onChange={(e) => setSuspendReason(e.target.value)}
+                placeholder="Enter reason for suspension..."
+                className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-orange-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-1">
+              <button
+                type="button"
+                data-ai-target="btn-admin-suspend-cancel"
+                data-ai-action="Cancel store suspension and close modal"
+                onClick={() => setSuspendingStore(null)}
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-ai-target="btn-admin-suspend-confirm"
+                data-ai-action="Confirm suspending selected store"
+                disabled={isSuspending}
+                onClick={() => void handleConfirmSuspend()}
+                className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-slate-950 rounded-xl text-xs font-black shadow-lg shadow-orange-500/20 transition-all cursor-pointer disabled:opacity-60"
+              >
+                {isSuspending ? 'Suspending...' : 'Suspend Store'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STORE REPORTS INSPECTOR MODAL */}
+      {viewingReportsStore && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
+          <div className="max-w-lg w-full max-h-[85vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center flex-shrink-0">
+                  <Flag className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Reports for {viewingReportsStore.name}</h3>
+                  <p className="text-xs text-slate-400 font-mono">
+                    /store/{viewingReportsStore.slug} · {(reportsByStoreId[viewingReportsStore.id] || []).length} total
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-ai-target="btn-admin-reports-close"
+                data-ai-action="Close store reports modal"
+                onClick={() => setViewingReportsStore(null)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {(reportsByStoreId[viewingReportsStore.id] || []).length === 0 ? (
+              <p className="text-xs text-slate-400 bg-slate-950 border border-slate-800 rounded-2xl p-5 text-center">
+                No reports submitted for this webpage yet.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {(reportsByStoreId[viewingReportsStore.id] || []).map((rep) => (
+                  <div key={rep.id} className="p-3.5 bg-slate-950 border border-slate-800 rounded-2xl space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30 font-bold text-[10px]">
+                        {REPORT_REASON_LABELS[rep.reason] || rep.reason}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {new Date(rep.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    {rep.details && <p className="text-slate-200 leading-relaxed whitespace-pre-wrap">{rep.details}</p>}
+                    {rep.reporterContact && (
+                      <p className="text-[11px] text-emerald-400">Contact: {rep.reporterContact}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+              {viewingReportsStore.suspended ? (
+                <button
+                  type="button"
+                  data-ai-target="btn-admin-reports-unsuspend"
+                  data-ai-action={`Restore suspended store ${viewingReportsStore.name} from reports modal`}
+                  disabled={isSuspending}
+                  onClick={() => void handleUnsuspendStore(viewingReportsStore)}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore Store</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-ai-target="btn-admin-reports-suspend"
+                  data-ai-action={`Open suspend modal for ${viewingReportsStore.name} from reports modal`}
+                  onClick={() => {
+                    setSuspendReason(SUSPEND_REASON_PRESETS[0]);
+                    setSuspendingStore(viewingReportsStore);
+                  }}
+                  className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-slate-950 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Suspend Store</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-ai-target="btn-admin-reports-done"
+                data-ai-action="Close reports inspector"
+                onClick={() => setViewingReportsStore(null)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* DELETE STORE SAFETY MODAL */}
       {deletingStore && (

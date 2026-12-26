@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(await getStoresByOwner(session.email));
   }
 
-  const stores = (await getAllStores()).filter(store => !store.closed);
+  const stores = (await getAllStores()).filter((store) => !store.closed && !store.suspended);
   return NextResponse.json(stores.map(({ ownerEmail: _owner, ownerAvatar: _avatar, ...store }) => store));
 }
 

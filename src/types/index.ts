@@ -1,4 +1,33 @@
 import type { SupportedLanguage } from '@/lib/i18n';
+import type {
+  CustomStorefrontDesign,
+  CustomStorefrontRevision,
+  StorefrontMode
+} from '@/lib/custom-storefront';
+
+export type {
+  StorefrontMode,
+  CustomPresetId,
+  CustomFontPreset,
+  CustomRadiusPreset,
+  CustomCardStyle,
+  CustomButtonStyle,
+  CustomDensity,
+  CustomImageAspect,
+  CustomImageFit,
+  CustomFocalPoint,
+  CustomImagePadding,
+  CustomImageFilter,
+  CustomHoverEffect,
+  CustomSectionIcon,
+  CustomImageStyle,
+  ProductImageOverride,
+  CustomStorefrontTheme,
+  CustomStorefrontSection,
+  CustomStorefrontCode,
+  CustomStorefrontDesign,
+  CustomStorefrontRevision
+} from '@/lib/custom-storefront';
 
 export type TemplateId =
   | 'kerala-heritage'
@@ -41,12 +70,19 @@ export interface Store {
   ownerName: string;
   ownerAvatar?: string;
   templateId: TemplateId;
+  storefrontMode?: StorefrontMode;
+  customDesign?: CustomStorefrontDesign;
+  customDesignHistory?: CustomStorefrontRevision[];
   logoUrl?: string;
   bannerUrl?: string;
   currency?: string; // ISO currency code or a legacy symbol
   locale?: SupportedLanguage;
   country?: string;
   closed?: boolean;
+  suspended?: boolean;
+  suspendedAt?: string;
+  suspendedReason?: string;
+  suspendedBy?: string;
   deliverySettings: StoreDeliverySettings;
   products: Product[];
   createdAt: string;
@@ -142,4 +178,24 @@ export interface Order {
   status: OrderStatus;
   createdAt: string;
   updatedAt: string;
+}
+
+export type StoreReportReason =
+  | 'impersonation'
+  | 'scam_fraud'
+  | 'counterfeit'
+  | 'inappropriate'
+  | 'other';
+
+export interface StoreReport {
+  id: string;
+  storeId: string;
+  storeSlug: string;
+  storeName: string;
+  ownerEmail: string;
+  reason: StoreReportReason;
+  details?: string;
+  reporterContact?: string;
+  reporterIpHash?: string;
+  createdAt: string;
 }

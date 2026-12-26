@@ -5,14 +5,17 @@ import Link from 'next/link';
 import { Store, Product, CartItem } from '@/types';
 import { TEMPLATES } from '@/lib/templates';
 import CartDrawer from '@/components/CartDrawer';
+import CustomStorefrontView from '@/components/CustomStorefrontView';
+import CustomCodeStorefrontView from '@/components/CustomCodeStorefrontView';
 import AssistantSharePanel from '@/components/AssistantSharePanel';
+import StoreReportBar from '@/components/StoreReportBar';
 import WhatsAppIcon from '@/components/WhatsAppIcon';
 import { formatPrice, normalizePhone } from '@/lib/commerce';
 import { buildShareCaption, openWhatsAppShare, storePublicUrl } from '@/lib/share-store';
 import { CHECKOUT_COPY } from '@/lib/checkout-copy';
 import { STOREFRONT_COPY } from '@/lib/storefront-copy';
 import { LANGUAGES, TRANSLATIONS, type SupportedLanguage } from '@/lib/i18n';
-import { STOREFRONT_EXTRA_COPY } from '@/lib/v1-copy';
+import { CUSTOM_STOREFRONT_COPY, STOREFRONT_EXTRA_COPY } from '@/lib/v1-copy';
 import {
   type ActiveImageGenItem,
   isProductGeneratingImage,
@@ -37,6 +40,8 @@ interface StorefrontViewProps {
   catalogueNotice?: string;
   /** Names of products currently having studio AI photos generated (shows animated shimmer on cards). */
   generatingProductNames?: string[];
+  onSwitchStorefrontMode?: (mode: 'default' | 'custom') => Promise<void> | void;
+  switchingMode?: boolean;
 }
 
 export default function StorefrontView({
@@ -54,7 +59,9 @@ export default function StorefrontView({
   previewMode = false,
   canManage = false,
   catalogueNotice,
-  generatingProductNames = []
+  generatingProductNames = [],
+  onSwitchStorefrontMode,
+  switchingMode = false
 }: StorefrontViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -69,7 +76,55 @@ export default function StorefrontView({
   const checkout = CHECKOUT_COPY[locale] || CHECKOUT_COPY.en;
   const copy = STOREFRONT_COPY[locale] || STOREFRONT_COPY.en;
   const extra = STOREFRONT_EXTRA_COPY[locale] || STOREFRONT_EXTRA_COPY.en;
+  const customCopy = CUSTOM_STOREFRONT_COPY[locale] || CUSTOM_STOREFRONT_COPY.en;
   const template = TEMPLATES[store.templateId] || TEMPLATES['modern-minimal'];
+
+  if (store.storefrontMode === 'custom' && store.customDesign) {
+    if (store.customDesign.kind === 'code' && store.customDesign.customCode?.html) {
+      return (
+        <CustomCodeStorefrontView
+          store={store}
+          design={store.customDesign}
+          locale={locale}
+          cart={cart}
+          onAddToCart={onAddToCart}
+          onUpdateQuantity={onUpdateQuantity}
+          onOpenCart={onOpenCart}
+          isCartOpen={isCartOpen}
+          onCloseCart={onCloseCart}
+          onClearCart={onClearCart}
+          testOrder={testOrder}
+          previewMode={previewMode}
+          canManage={canManage}
+          catalogueNotice={catalogueNotice}
+          onSwitchStorefrontMode={onSwitchStorefrontMode}
+          switchingMode={switchingMode}
+        />
+      );
+    }
+    return (
+      <CustomStorefrontView
+        store={store}
+        design={store.customDesign}
+        locale={locale}
+        onLocaleChange={onLocaleChange}
+        cart={cart}
+        onAddToCart={onAddToCart}
+        onUpdateQuantity={onUpdateQuantity}
+        onOpenCart={onOpenCart}
+        isCartOpen={isCartOpen}
+        onCloseCart={onCloseCart}
+        onClearCart={onClearCart}
+        testOrder={testOrder}
+        previewMode={previewMode}
+        canManage={canManage}
+        catalogueNotice={catalogueNotice}
+        generatingProductNames={generatingProductNames}
+        onSwitchStorefrontMode={onSwitchStorefrontMode}
+        switchingMode={switchingMode}
+      />
+    );
+  }
 
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const cartSubtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
@@ -121,6 +176,19 @@ export default function StorefrontView({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 w-full md:w-auto justify-end">
+            {store.customDesign && onSwitchStorefrontMode && (
+              <button
+                type="button"
+                data-ai-target="owner-switch-custom-mode"
+                data-ai-action="Switch storefront to saved custom design"
+                disabled={switchingMode}
+                onClick={() => void onSwitchStorefrontMode('custom')}
+                className="inline-flex flex-1 sm:flex-initial min-h-9 items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+                <span>{switchingMode ? customCopy.switchingMode : customCopy.switchToCustom}</span>
+              </button>
+            )}
             <Link
               href={`/dashboard?store=${encodeURIComponent(store.slug)}`}
               data-ai-target="owner-edit-store"
@@ -499,6 +567,18 @@ export default function StorefrontView({
               >
                 {copy.signInToEdit}
               </Link>
+            </>
+          )}
+          {!previewMode && (
+            <>
+              <span className="text-slate-300">·</span>
+              <StoreReportBar
+                storeSlug={store.slug}
+                storeName={store.name}
+                locale={locale}
+                variant="inline"
+                previewMode={previewMode}
+              />
             </>
           )}
         </div>

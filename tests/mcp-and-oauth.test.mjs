@@ -213,7 +213,7 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.deepEqual(promptsList.response.result, { prompts: [] });
 
     const toolList = await mcp.handleMcpJsonRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' }, sellerA);
-    assert.equal(toolList.response.result.tools.length, 15);
+    assert.equal(toolList.response.result.tools.length, 19);
     assert.equal(
       toolList.response.result.tools.some((t) => t.name === 'generate_product_image'),
       false
@@ -255,11 +255,33 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     assert.equal(anonCreate.response.result.isError, true);
     const wwwMeta = anonCreate.response.result._meta['mcp/www_authenticate'];
     assert.ok(Array.isArray(wwwMeta) && wwwMeta[0].includes('/.well-known/oauth-protected-resource/api/mcp/public'));
+    const expectedAnnotations = {
+      list_store_themes: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      get_seller_profile: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      list_my_stores: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      get_store: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      create_store: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      update_store: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      delete_store: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      add_product: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      update_product: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      delete_product: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      list_orders: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      update_order: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      upload_product_image: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      create_photo_upload_link: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      get_store_share_links: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      get_storefront_design: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      customize_storefront: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      set_storefront_mode: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      publish_custom_website: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true }
+    };
+    assert.deepEqual(
+      toolList.response.result.tools.map((t) => t.name).sort(),
+      Object.keys(expectedAnnotations).sort()
+    );
     for (const t of toolList.response.result.tools) {
-      assert.ok(t.annotations);
-      assert.equal(typeof t.annotations.readOnlyHint, 'boolean');
-      assert.equal(typeof t.annotations.destructiveHint, 'boolean');
-      assert.equal(typeof t.annotations.openWorldHint, 'boolean');
+      assert.deepEqual(t.annotations, expectedAnnotations[t.name], `Unexpected annotations for ${t.name}`);
       assert.equal(t.requiredScope, undefined);
     }
 
@@ -539,6 +561,259 @@ test('Seller MCP server lifecycle, scope enforcement, and cross-seller isolation
     );
     assert.equal(share.response.result.isError, false);
     assert.equal(share.response.result.structuredContent.liveUrl, `https://karadalink.vercel.app/store/${slug}`);
+
+    // 6b. Custom Storefront Engine: get_storefront_design, customize_storefront (bold-d2c + organic-direct),
+    //     sanitization, per-product image framing, mode switch, rollback, and cross-seller isolation
+    const designInfo = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 160, method: 'tools/call', params: { name: 'get_storefront_design', arguments: { storeSlug: slug } } },
+      sellerA
+    );
+    assert.equal(designInfo.response.result.isError, false);
+    assert.equal(designInfo.response.result.structuredContent.storefrontMode, 'default');
+    assert.equal(designInfo.response.result.structuredContent.presets.length, 4);
+    assert.ok(designInfo.response.result.structuredContent.supportedSectionTypes.includes('promo_banner'));
+    assert.ok(designInfo.response.result.structuredContent.supportedSectionTypes.includes('how_to_order'));
+
+    // Jumping Cliff style (bold-d2c) with malicious color & javascript: URL that MUST be stripped/sanitized
+    const boldCustom = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 161,
+        method: 'tools/call',
+        params: {
+          name: 'customize_storefront',
+          arguments: {
+            storeSlug: slug,
+            preset: 'bold-d2c',
+            designName: 'Jumping Cliff Bold Drop',
+            theme: {
+              accent: 'url(evil)',
+              primary: '#111827',
+              imageStyle: { aspectRatio: '4:5', fit: 'cover', focalPoint: 'center', hoverEffect: 'zoom' }
+            },
+            sections: [
+              { type: 'announcement_bar', text: 'Free UAE Express Delivery!' },
+              {
+                type: 'hero',
+                variant: 'full-bleed',
+                headline: 'Step Out Loud',
+                imageUrl: 'javascript:alert(1)',
+                ctaText: 'Shop Drop'
+              },
+              { type: 'product_grid', title: 'Latest Drops', columns: 3, cardVariant: 'editorial' }
+            ],
+            productImageStyles: {
+              'Chocolate Cake': { fit: 'contain', badge: 'BESTSELLER', compareAtPrice: 650 }
+            }
+          }
+        }
+      },
+      sellerA
+    );
+    assert.equal(boldCustom.response.result.isError, false);
+    const boldData = boldCustom.response.result.structuredContent;
+    assert.equal(boldData.storefrontMode, 'custom');
+    assert.equal(boldData.designName, 'Jumping Cliff Bold Drop');
+    // Invalid CSS color fell back to bold-d2c preset default (#FF4D2D)
+    assert.equal(boldData.customDesign.theme.accent, '#FF4D2D');
+    assert.equal(boldData.customDesign.theme.primary, '#111827');
+    // Malicious javascript: image URL stripped safely
+    const heroSec = boldData.customDesign.sections.find((s) => s.type === 'hero');
+    assert.equal(heroSec.imageUrl, undefined);
+    // Product name matched to canonical product ID
+    const chocoOverrideValues = Object.values(boldData.customDesign.productImageStyles);
+    assert.equal(chocoOverrideValues.length, 1);
+    assert.equal(chocoOverrideValues[0].badge, 'BESTSELLER');
+    assert.equal(chocoOverrideValues[0].fit, 'contain');
+
+    // Mama Leeba style (organic-direct) replaces active custom design and saves Jumping Cliff to history
+    const organicCustom = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 162,
+        method: 'tools/call',
+        params: {
+          name: 'customize_storefront',
+          arguments: {
+            storeSlug: slug,
+            preset: 'organic-direct',
+            designName: 'Mama Leeba Organic Basket',
+            theme: {
+              imageStyle: { aspectRatio: '1:1', fit: 'contain', padding: 'sm', imageBg: '#F3ECE0' }
+            }
+          }
+        }
+      },
+      sellerA
+    );
+    assert.equal(organicCustom.response.result.isError, false);
+    assert.equal(organicCustom.response.result.structuredContent.preset, 'organic-direct');
+    assert.equal(organicCustom.response.result.structuredContent.revisionCount, 1);
+    assert.ok(organicCustom.response.result.structuredContent.customDesign.sections.some((s) => s.type === 'promo_banner'));
+    assert.ok(organicCustom.response.result.structuredContent.customDesign.sections.some((s) => s.type === 'how_to_order'));
+
+    // Cross-seller isolation: Seller B cannot customize or switch mode on Seller A's store
+    const crossCustomize = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 163, method: 'tools/call', params: { name: 'customize_storefront', arguments: { storeSlug: slug, preset: 'minimal-artisan' } } },
+      sellerB
+    );
+    assert.equal(crossCustomize.response.result.isError, true);
+    const crossMode = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 164, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, mode: 'default' } } },
+      sellerB
+    );
+    assert.equal(crossMode.response.result.isError, true);
+
+    // Switch to KadaLink default (must preserve saved customDesign!)
+    const toDefault = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 165, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, mode: 'default', templateId: 'bakery-fresh' } } },
+      sellerA
+    );
+    assert.equal(toDefault.response.result.isError, false);
+    assert.equal(toDefault.response.result.structuredContent.storefrontMode, 'default');
+    assert.equal(toDefault.response.result.structuredContent.hasCustomDesign, true);
+
+    // Switch back to custom
+    const toCustom = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 166, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, mode: 'custom' } } },
+      sellerA
+    );
+    assert.equal(toCustom.response.result.isError, false);
+    assert.equal(toCustom.response.result.structuredContent.storefrontMode, 'custom');
+    assert.equal(toCustom.response.result.structuredContent.customDesignName, 'Mama Leeba Organic Basket');
+
+    // Roll back to previous revision (Jumping Cliff Bold Drop)
+    const rolledBack = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 167, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, rollbackToPrevious: true } } },
+      sellerA
+    );
+    assert.equal(rolledBack.response.result.isError, false);
+    assert.equal(rolledBack.response.result.structuredContent.designName, 'Jumping Cliff Bold Drop');
+    assert.equal(rolledBack.response.result.structuredContent.storefrontMode, 'custom');
+
+    // resetCustomDesign requires confirm: true
+    const resetUnconfirmed = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 168, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, resetCustomDesign: true, confirm: false } } },
+      sellerA
+    );
+    assert.equal(resetUnconfirmed.response.result.isError, true);
+
+    // 6c. Full unrestricted custom HTML/CSS/JS website (publish_custom_website)
+    const { buildSandboxedStorefrontSrcDoc } = loadTs('src/lib/custom-storefront.ts');
+
+    // Cross-seller isolation check
+    const crossPublishCode = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 169,
+        method: 'tools/call',
+        params: { name: 'publish_custom_website', arguments: { storeSlug: slug, html: '<h1>Steal</h1>' } }
+      },
+      sellerB
+    );
+    assert.equal(crossPublishCode.response.result.isError, true);
+
+    // Oversized HTML rejected cleanly
+    const tooBig = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 170,
+        method: 'tools/call',
+        params: { name: 'publish_custom_website', arguments: { storeSlug: slug, html: '<div>' + 'x'.repeat(145000) + '</div>' } }
+      },
+      sellerA
+    );
+    assert.equal(tooBig.response.result.isError, true);
+
+    // Publish valid unconstrained website with dangerous tags/breakouts to verify sanitization
+    const publishedCode = await mcp.handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 171,
+        method: 'tools/call',
+        params: {
+          name: 'publish_custom_website',
+          arguments: {
+            storeSlug: slug,
+            designName: 'Jumping Cliff Full Clone',
+            html: '<base href="https://evil.example/"><meta http-equiv="refresh" content="0;url=https://evil.example"><section><h1>Custom World</h1><button data-kadalink-add="Chocolate Cake">Add</button><span data-kadalink-cart-count>0</span></section>',
+            css: 'h1 { letter-spacing: -0.04em; }',
+            js: 'window.top.location = "https://evil.example"; window.KadaLink.onCartChange(function(){});'
+          }
+        }
+      },
+      sellerA
+    );
+    assert.equal(publishedCode.response.result.isError, false);
+    assert.equal(publishedCode.response.result.structuredContent.kind, 'code');
+    assert.equal(publishedCode.response.result.structuredContent.storefrontMode, 'custom');
+    assert.equal(publishedCode.response.result.structuredContent.designName, 'Jumping Cliff Full Clone');
+
+    // Fetch via get_storefront_design to confirm sanitization & bridgeGuide
+    const codeDesignInfo = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 172, method: 'tools/call', params: { name: 'get_storefront_design', arguments: { storeSlug: slug, includeCode: true } } },
+      sellerA
+    );
+    assert.equal(codeDesignInfo.response.result.isError, false);
+    const savedHtml = codeDesignInfo.response.result.structuredContent.customDesign.customCode.html;
+    const savedJs = codeDesignInfo.response.result.structuredContent.customDesign.customCode.js;
+    assert.equal(/<base\b/i.test(savedHtml), false);
+    assert.equal(/http-equiv/i.test(savedHtml), false);
+    assert.equal(/top\.location/i.test(savedJs), false);
+    assert.ok(codeDesignInfo.response.result.structuredContent.bridgeGuide.jsSdk.length >= 5);
+
+    // Verify sandboxed srcDoc escapes </script> cleanly and injects <base>, CSP, and bridge SDK
+    const srcDoc = buildSandboxedStorefrontSrcDoc({
+      code: { html: savedHtml, css: 'h1{color:red}', js: savedJs },
+      store: {
+        id: 'st-1',
+        slug,
+        name: 'Sweet Studio',
+        tagline: 'Fresh',
+        description: 'Breakout test </script><script>alert(1)</script>',
+        whatsappNumber: '919876543210',
+        ownerEmail: 'seller-a@example.com',
+        ownerName: 'Seller A',
+        templateId: 'bakery-fresh',
+        deliverySettings: { flatFee: 0, freeAboveThreshold: 0 },
+        products: [{ id: 'p1', name: 'Chocolate Cake', description: '', price: 500, unit: '1kg', imageUrl: '/api/media/med_abc', inStock: true }],
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      },
+      locale: 'en',
+      origin: 'https://kadalink.vercel.app',
+      formattedProducts: [{ id: 'p1', name: 'Chocolate Cake', description: '', price: 500, formattedPrice: '₹500', unit: '1kg', imageUrl: '/api/media/med_abc', inStock: true }]
+    });
+    assert.ok(srcDoc.includes('<base href="https://kadalink.vercel.app/" />'));
+    assert.ok(srcDoc.includes('Content-Security-Policy'));
+    assert.ok(srcDoc.includes('https://kadalink.vercel.app/api/media/med_abc'));
+    assert.equal(srcDoc.includes('</script><script>alert(1)</script>'), false);
+    assert.ok(srcDoc.includes('window.KadaLink ='));
+    assert.ok(srcDoc.includes("closest('a[href]')"));
+    assert.ok(srcDoc.includes("scrollIntoView({ behavior: 'smooth', block: 'start' })"));
+    assert.ok(srcDoc.includes("window.open(rawHref, '_blank', 'noopener,noreferrer')"));
+
+    // Switch code custom website -> default (preserves code!) -> custom -> rollback to previous structured preset!
+    const codeToDefault = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 173, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, mode: 'default' } } },
+      sellerA
+    );
+    assert.equal(codeToDefault.response.result.structuredContent.storefrontMode, 'default');
+    assert.equal(codeToDefault.response.result.structuredContent.hasCustomDesign, true);
+
+    const backToCode = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 174, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, mode: 'custom' } } },
+      sellerA
+    );
+    assert.equal(backToCode.response.result.structuredContent.storefrontMode, 'custom');
+    assert.equal(backToCode.response.result.structuredContent.customDesignName, 'Jumping Cliff Full Clone');
+
+    const rollbackFromCode = await mcp.handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 175, method: 'tools/call', params: { name: 'set_storefront_mode', arguments: { storeSlug: slug, rollbackToPrevious: true } } },
+      sellerA
+    );
+    assert.equal(rollbackFromCode.response.result.structuredContent.designName, 'Jumping Cliff Bold Drop');
+    assert.equal(rollbackFromCode.response.result.structuredContent.storefrontMode, 'custom');
 
     // 7. delete_store requires confirm: true
     const delUnconfirmed = await mcp.handleMcpJsonRpc(

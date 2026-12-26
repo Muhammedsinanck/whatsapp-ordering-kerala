@@ -5,7 +5,11 @@ import { isAdminEmail } from '@/lib/accounts';
 import { normalizePhone } from '@/lib/commerce';
 import { TEMPLATES } from '@/lib/templates';
 import { sanitizeImageUrl } from '@/lib/vault';
-import type { Product, Store, StoreDeliverySettings, TemplateId } from '@/types';
+import {
+  sanitizeCustomDesignHistory,
+  sanitizeCustomStorefrontDesign
+} from '@/lib/custom-storefront';
+import type { Product, Store, StoreDeliverySettings, StorefrontMode, TemplateId } from '@/types';
 import type { SupportedLanguage } from '@/lib/i18n';
 
 type Context = { params: Promise<{ slug: string }> };
@@ -76,6 +80,17 @@ function sanitizeDeliverySettings(input: unknown, fallback: StoreDeliverySetting
 export async function GET(request: NextRequest, { params }: Context) {
   const store = await getStoreBySlug((await params).slug);
   if (!store || store.closed) return missing();
+  if (store.suspended) {
+    return NextResponse.json(
+      {
+        error: 'store_suspended',
+        suspended: true,
+        storeName: store.name,
+        message: 'This store has been suspended by KadaLink Trust & Safety.'
+      },
+      { status: 451 }
+    );
+  }
   const session = readSession(request.cookies.get(SESSION_COOKIE)?.value);
   const canManage = canManageStore(store, session);
   const { ownerEmail: _owner, ownerAvatar: _avatar, ...publicStore } = store;
@@ -91,6 +106,12 @@ export async function PUT(request: NextRequest, { params }: Context) {
     return await withStoreWrite(async () => {
       const store = await getStoreBySlug(slug);
       if (!store || store.closed || !canManageStore(store, session)) return missing();
+      if (store.suspended && !(session.role === 'admin' && isAdminEmail(session.email))) {
+        return NextResponse.json(
+          { error: 'This store is currently suspended by KadaLink administrator.' },
+          { status: 403 }
+        );
+      }
       const name = typeof body.name === 'string' ? body.name.trim() : store.name;
       const phone = typeof body.whatsappNumber === 'string' ? normalizePhone(body.whatsappNumber) : store.whatsappNumber;
       if (!name || name.length > 100 || !phone) {
@@ -113,7 +134,8 @@ export async function PUT(request: NextRequest, { params }: Context) {
       const nextUpiName =
         typeof body.upiName === 'string' ? body.upiName.trim().slice(0, 100) : store.upiName;
 
-      const updated = await saveStore({
+      const nextProducts = sanitizeProducts(body.products, store.products);
+      const storeForDesign = {
         ...store,
         name,
         whatsappNumber: phone,
@@ -122,14 +144,43 @@ export async function PUT(request: NextRequest, { params }: Context) {
         tagline: typeof body.tagline === 'string' ? body.tagline.trim().slice(0, 160) : store.tagline,
         logoUrl: body.logoUrl !== undefined ? sanitizeImageUrl(body.logoUrl, '') : store.logoUrl,
         bannerUrl: body.bannerUrl !== undefined ? sanitizeImageUrl(body.bannerUrl, '') : store.bannerUrl,
+        deliverySettings: sanitizeDeliverySettings(body.deliverySettings, store.deliverySettings),
+        products: nextProducts
+      };
+
+      let nextCustomDesign = store.customDesign;
+      if (body.customDesign === null) {
+        nextCustomDesign = undefined;
+      } else if (body.customDesign && typeof body.customDesign === 'object') {
+        nextCustomDesign = sanitizeCustomStorefrontDesign(body.customDesign, storeForDesign);
+      }
+
+      let nextCustomHistory = store.customDesignHistory;
+      if (body.customDesign === null) {
+        nextCustomHistory = undefined;
+      } else if (Array.isArray(body.customDesignHistory)) {
+        nextCustomHistory = sanitizeCustomDesignHistory(body.customDesignHistory, storeForDesign);
+      }
+
+      const requestedMode = body.storefrontMode;
+      let nextMode: StorefrontMode = store.storefrontMode === 'custom' && nextCustomDesign ? 'custom' : 'default';
+      if (requestedMode === 'default') {
+        nextMode = 'default';
+      } else if (requestedMode === 'custom' && nextCustomDesign) {
+        nextMode = 'custom';
+      }
+
+      const updated = await saveStore({
+        ...storeForDesign,
         templateId: nextTemplateId,
+        storefrontMode: nextMode,
+        customDesign: nextCustomDesign,
+        customDesignHistory: nextCustomHistory,
         locale: nextLocale,
         country: nextCountry,
         currency: nextCurrency,
         upiId: nextUpiId,
-        upiName: nextUpiName,
-        deliverySettings: sanitizeDeliverySettings(body.deliverySettings, store.deliverySettings),
-        products: sanitizeProducts(body.products, store.products)
+        upiName: nextUpiName
       });
       return NextResponse.json(updated);
     });

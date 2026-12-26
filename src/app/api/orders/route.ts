@@ -52,6 +52,9 @@ export async function POST(request: NextRequest) {
     if (!store || store.closed) {
       return NextResponse.json({ error: 'Store not found.' }, { status: 404 });
     }
+    if (store.suspended) {
+      return NextResponse.json({ error: 'This store is currently unavailable.' }, { status: 403 });
+    }
 
     const fulfillment: 'delivery' | 'pickup' = body.fulfillment === 'pickup' ? 'pickup' : 'delivery';
     const rawItems = Array.isArray(body.items) ? body.items : [];

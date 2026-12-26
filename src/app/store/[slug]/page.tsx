@@ -6,9 +6,10 @@ import Link from 'next/link';
 import { Store, Product, CartItem } from '@/types';
 import { CHECKOUT_COPY } from '@/lib/checkout-copy';
 import { getSavedClientLanguage, isSupportedLanguage, useLanguage, type SupportedLanguage } from '@/lib/i18n';
-import { STOREFRONT_EXTRA_COPY } from '@/lib/v1-copy';
+import { STOREFRONT_EXTRA_COPY, STORE_TRUST_COPY } from '@/lib/v1-copy';
 import StorefrontView from '@/components/StorefrontView';
-import { subscribeStoresChanged } from '@/lib/store-sync';
+import { emitStoresChanged, subscribeStoresChanged } from '@/lib/store-sync';
+import { ShieldAlert } from 'lucide-react';
 
 export default function StorefrontPage() {
   const params = useParams();
@@ -17,7 +18,8 @@ export default function StorefrontPage() {
   const [store, setStore] = useState<Store | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [errorKind, setErrorKind] = useState<'none' | 'not_found' | 'closed'>('none');
+  const [errorKind, setErrorKind] = useState<'none' | 'not_found' | 'closed' | 'suspended'>('none');
+  const [suspendedStoreName, setSuspendedStoreName] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
 
@@ -26,6 +28,7 @@ export default function StorefrontPage() {
   const [hasExplicitLang, setHasExplicitLang] = useState(false);
   const [testOrder, setTestOrder] = useState(false);
   const [catalogueNotice, setCatalogueNotice] = useState('');
+  const [switchingMode, setSwitchingMode] = useState(false);
   const readyCart = useRef('');
 
   useEffect(() => {
@@ -56,6 +59,13 @@ export default function StorefrontPage() {
       for (let attempt = 0; attempt < 5; attempt++) {
         const res = await fetch('/api/stores/' + encodeURIComponent(slug), { cache: 'no-store' });
         if (res.ok) return res.json();
+        if (res.status === 451) {
+          const info = (await res.json().catch(() => ({}))) as { storeName?: string };
+          const suspendedErr = new Error('STORE_SUSPENDED') as Error & { code?: string; storeName?: string };
+          suspendedErr.code = 'STORE_SUSPENDED';
+          suspendedErr.storeName = info.storeName || '';
+          throw suspendedErr;
+        }
         if (res.status !== 404 || !active) break;
         await new Promise((r) => setTimeout(r, 600 + attempt * 500));
       }
@@ -88,9 +98,15 @@ export default function StorefrontPage() {
         setStoreDefaultLocale(isSupportedLanguage(data.locale) ? data.locale : 'en');
         setLoading(false);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
-        setErrorKind('not_found');
+        const typed = err as { code?: string; storeName?: string } | null;
+        if (typed?.code === 'STORE_SUSPENDED') {
+          setSuspendedStoreName(typed.storeName || '');
+          setErrorKind('suspended');
+        } else {
+          setErrorKind('not_found');
+        }
         setLoading(false);
       });
     return () => {
@@ -161,27 +177,33 @@ export default function StorefrontPage() {
   };
 
   async function openCart() {
+    setIsCartOpen(true);
     try {
       const response = await fetch('/api/stores/' + encodeURIComponent(slug), { cache: 'no-store' });
       if (response.ok) {
         const latest = (await response.json()) as Store;
-        const updated = cart.flatMap((item) => {
-          const product = latest.products.find((candidate) => candidate.id === item.product.id && candidate.inStock);
-          return product ? [{ ...item, product }] : [];
+        setCart((currentCart) => {
+          const updated = currentCart.flatMap((item) => {
+            const product = latest.products.find((candidate) => candidate.id === item.product.id && candidate.inStock);
+            return product ? [{ ...item, product }] : [];
+          });
+          const changed =
+            updated.length !== currentCart.length ||
+            updated.some((item, index) => item.product.price !== currentCart[index]?.product.price);
+          if (changed) {
+            queueMicrotask(() => setCatalogueNotice('changed'));
+            return updated;
+          }
+          return currentCart;
         });
-        if (
-          updated.length !== cart.length ||
-          updated.some((item, index) => item.product.price !== cart[index]?.product.price)
-        ) {
-          setCatalogueNotice('changed');
-        }
-        setStore(latest);
-        setCart(updated);
+        setStore((prev) =>
+          prev && prev.updatedAt === latest.updatedAt && prev.products.length === latest.products.length
+            ? prev
+            : latest
+        );
       }
     } catch {
       // The loaded catalogue remains usable if refresh is temporarily unavailable.
-    } finally {
-      setIsCartOpen(true);
     }
   }
 
@@ -191,6 +213,33 @@ export default function StorefrontPage() {
         <div className="text-center space-y-3">
           <div className="w-12 h-12 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm font-medium text-slate-600">{extra.loadingStore}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (errorKind === 'suspended') {
+    const trust = STORE_TRUST_COPY[effectiveLocale] || STORE_TRUST_COPY.en;
+    return (
+      <div dir={isRtl ? 'rtl' : 'ltr'} className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 p-8 rounded-3xl shadow-2xl border border-rose-500/30 text-center space-y-4 text-slate-100">
+          <div className="w-16 h-16 bg-rose-500/10 border border-rose-500/30 text-rose-400 rounded-2xl flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h1 className="text-xl font-black text-white">{trust.suspendedTitle}</h1>
+          {suspendedStoreName && (
+            <p className="text-xs font-mono text-rose-300">{suspendedStoreName} (/store/{slug})</p>
+          )}
+          <p className="text-sm text-slate-300 leading-relaxed">{trust.suspendedDesc}</p>
+          <p className="text-xs text-slate-400">{trust.suspendedHint}</p>
+          <Link
+            href="/"
+            data-ai-target="link-store-suspended-home"
+            data-ai-action="Return to KadaLink Home page from suspended store notice"
+            className="inline-flex items-center justify-center px-5 py-2.5 bg-white text-slate-950 rounded-xl text-sm font-bold hover:bg-slate-200 transition-colors"
+          >
+            {trust.backHome}
+          </Link>
         </div>
       </div>
     );
@@ -224,6 +273,25 @@ export default function StorefrontPage() {
     );
   }
 
+  const handleSwitchStorefrontMode = async (nextMode: 'default' | 'custom') => {
+    if (!store || switchingMode) return;
+    setSwitchingMode(true);
+    try {
+      const res = await fetch('/api/stores/' + encodeURIComponent(store.slug), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...store, storefrontMode: nextMode })
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as Store;
+        setStore(updated);
+        emitStoresChanged({ updatedStores: [updated] });
+      }
+    } finally {
+      setSwitchingMode(false);
+    }
+  };
+
   return (
     <StorefrontView
       store={store}
@@ -242,6 +310,8 @@ export default function StorefrontPage() {
       testOrder={testOrder}
       canManage={canManage}
       catalogueNotice={catalogueNotice ? checkout.catalogueChanged : undefined}
+      onSwitchStorefrontMode={handleSwitchStorefrontMode}
+      switchingMode={switchingMode}
     />
   );
 }
